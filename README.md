@@ -5,7 +5,7 @@ to NetWeaver 7.02.
 
 ## What it does
 
-Every Form is just an abap class. With the data in the definition and the document information in the implentation:
+Every form is just an ABAP class: the data in the definition, the layout of the document in the implementation:
 
 ```abap
 CLASS zcl_delivery_note DEFINITION
@@ -15,7 +15,7 @@ CLASS zcl_delivery_note DEFINITION
 
   PUBLIC SECTION.
 
-    INTERFACES z2ui5_if_utk_pdf_data.
+    INTERFACES zabaputil_if_util_pdf_data.
 
     TYPES:
       BEGIN OF ty_s_address,
@@ -47,7 +47,7 @@ ENDCLASS.
 
 CLASS zcl_delivery_note IMPLEMENTATION.
 
-  METHOD z2ui5_if_utk_pdf_data~get.
+  METHOD zabaputil_if_util_pdf_data~get.
 
     result = `<form version="1"><TITLE>Delivery note</TITLE><FORMAT>A4</FORMAT><ORIENTATION>P</ORIENTATION><MARGIN` &&
              `_LEFT>20.00</MARGIN_LEFT><MARGIN_TOP>20.00</MARGIN_TOP><MARGIN_RIGHT>20.00</MARGIN_RIGHT><MARGIN_BOT` &&
@@ -76,7 +76,7 @@ CLASS zcl_delivery_note IMPLEMENTATION.
 
 ENDCLASS.
 ```
- Change the data easily during runtime and print with:
+Set the data at runtime and print it:
 
 ```abap
 " Print the form zcl_delivery_note: an instance, its attributes, one call.
@@ -97,30 +97,30 @@ INSERT VALUE #( posnr = 1
                 meins = `...` ) INTO TABLE lo_form->t_items.
 
 " the file, as an xstring - to download, to mail, to store
-DATA(lv_pdf) = z2ui5_cl_utk_pdf_form=>print( lo_form ).
+DATA(lv_pdf) = zabaputil_cl_util_pdf_form=>print( lo_form ).
 ```
 
-And thats it. You get:
+And that's it. You get:
 
 <img width="588" height="840" alt="image" src="https://github.com/user-attachments/assets/eca94c42-a449-4761-b46f-05e50f106c5d" />
 
 ## Editor
 
-Now try out the editor https://abap2ui5-addons.github.io/app-pdf-forms/?app_start=z2ui5_cl_pdf_editor
+Try out the editor in the browser - no system needed: https://abap2ui5-addons.github.io/app-pdf-forms/?app_start=z2ui5_cl_pdf_editor
 
 <img width="1918" height="864" alt="image" src="https://github.com/user-attachments/assets/37e406ef-3c67-4439-9c27-19136dbd3fcf" />
 
-You can build a lot of different formulas, whatever you need:
+You can build all kinds of forms, whatever you need:
 
 <img width="962" height="707" alt="image" src="https://github.com/user-attachments/assets/79a2467c-e63f-4d65-b58a-ecffd4091015" />
 <img width="956" height="754" alt="image" src="https://github.com/user-attachments/assets/c1826f5a-f4f0-4002-806b-d9619cea8649" />
 <img width="971" height="874" alt="image" src="https://github.com/user-attachments/assets/d3f6a12d-1644-4e0d-a896-803dd2205be7" />
 
-In the end just export your abap class and copy it in your system:
+In the end, export the ABAP class and paste it into your system:
 
 <img width="1212" height="760" alt="image" src="https://github.com/user-attachments/assets/0649a4d7-6a40-493b-bd8b-0df10ac864cd" />
 
-If you prefer to have your own editor on your system, install: https://github.com/abap2UI5-addons/app-pdf-forms
+If you prefer to have the editor on your own system, install [app-pdf-forms](https://github.com/abap2UI5-addons/app-pdf-forms).
 
 Have fun.
 
