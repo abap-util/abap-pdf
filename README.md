@@ -102,23 +102,23 @@ DATA(lv_pdf) = zabaputil_cl_util_pdf_form=>print( lo_form ).
 
 And that's it. You get:
 
-<img width="588" height="840" alt="image" src="https://github.com/user-attachments/assets/eca94c42-a449-4761-b46f-05e50f106c5d" />
+<img width="240" alt="image" src="https://github.com/user-attachments/assets/eca94c42-a449-4761-b46f-05e50f106c5d" />
 
 ## Editor
 
 Try out the editor in the browser - no system needed: https://abap2ui5-addons.github.io/app-pdf-forms/?app_start=z2ui5_cl_pdf_editor
 
-<img width="1918" height="864" alt="image" src="https://github.com/user-attachments/assets/37e406ef-3c67-4439-9c27-19136dbd3fcf" />
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/37e406ef-3c67-4439-9c27-19136dbd3fcf" />
 
 You can build all kinds of forms, whatever you need:
 
-<img width="962" height="707" alt="image" src="https://github.com/user-attachments/assets/79a2467c-e63f-4d65-b58a-ecffd4091015" />
-<img width="956" height="754" alt="image" src="https://github.com/user-attachments/assets/c1826f5a-f4f0-4002-806b-d9619cea8649" />
-<img width="971" height="874" alt="image" src="https://github.com/user-attachments/assets/d3f6a12d-1644-4e0d-a896-803dd2205be7" />
+<img width="280" alt="image" src="https://github.com/user-attachments/assets/79a2467c-e63f-4d65-b58a-ecffd4091015" />
+<img width="280" alt="image" src="https://github.com/user-attachments/assets/c1826f5a-f4f0-4002-806b-d9619cea8649" />
+<img width="280" alt="image" src="https://github.com/user-attachments/assets/d3f6a12d-1644-4e0d-a896-803dd2205be7" />
 
 In the end, export the ABAP class and paste it into your system:
 
-<img width="1212" height="760" alt="image" src="https://github.com/user-attachments/assets/0649a4d7-6a40-493b-bd8b-0df10ac864cd" />
+<img width="450" alt="image" src="https://github.com/user-attachments/assets/0649a4d7-6a40-493b-bd8b-0df10ac864cd" />
 
 If you prefer to have the editor on your own system, install [app-pdf-forms](https://github.com/abap2UI5-addons/app-pdf-forms).
 
