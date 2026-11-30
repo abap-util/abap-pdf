@@ -138,7 +138,6 @@ abap-pdf stands on the work of others - without these projects it would not have
 **Where it started**
 - [open-abap-pdf](https://github.com/open-abap/open-abap-pdf) by Lars Hvam (Heliconia Labs) - standalone PDF generation in ABAP, the same code on classic ABAP, ABAP Cloud and transpiled
 - [zcl_pdf](https://github.com/beraadim/zcl_pdf) by Bjørn Espen Raadim - one pure ABAP class for PDFs on any ABAP system, years before
-- [technical-api](https://github.com/abap-util/technical-api) - the utility catalog the PDF classes grew up in; the context class and the exception are copies of it
 
 **Building and testing it without an SAP system**
 - [abaplint](https://github.com/abaplint/abaplint) - the lint for Standard ABAP, ABAP Cloud and the downport to 7.02
