@@ -131,6 +131,32 @@ the branch `702` on older releases. The repository installs alone - the system c
 through its own copy of the context class of
 [technical-api](https://github.com/abap-util/technical-api).
 
+## Thanks
+
+abap-pdf stands on the work of others - without these projects it would not have been possible:
+
+**Where it started**
+- [open-abap-pdf](https://github.com/open-abap/open-abap-pdf) by Lars Hvam (Heliconia Labs) - standalone PDF generation in ABAP, the same code on classic ABAP, ABAP Cloud and transpiled
+- [zcl_pdf](https://github.com/beraadim/zcl_pdf) by Bjørn Espen Raadim - one pure ABAP class for PDFs on any ABAP system, years before
+- [technical-api](https://github.com/abap-util/technical-api) - the utility catalog the PDF classes grew up in; the context class and the exception are copies of it
+
+**Building and testing it without an SAP system**
+- [abaplint](https://github.com/abaplint/abaplint) - the lint for Standard ABAP, ABAP Cloud and the downport to 7.02
+- [abaplint transpiler](https://github.com/abaplint/transpiler) and [open-abap-core](https://github.com/open-abap/open-abap-core) - every unit test runs as JavaScript in Node.js
+- [steampunk-2305-api-intersect-702](https://github.com/abapedia/steampunk-2305-api-intersect-702) (abapedia) - what ABAP Cloud and 7.02 both offer
+
+**Checking the files and the barcodes**
+- [veraPDF](https://verapdf.org) and [Mustang](https://github.com/ZUGFeRD/mustangproject) - PDF/A-3b and Factur-X validation on every change
+- [factur-x](https://github.com/akretion/factur-x), [qpdf](https://github.com/qpdf/qpdf), [pikepdf](https://github.com/pikepdf/pikepdf), [pypdf](https://github.com/py-pdf/pypdf), [poppler](https://poppler.freedesktop.org) and [fontTools](https://github.com/fonttools/fonttools) - the files, fonts and fields read back while they were developed
+- [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) and [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) - every printed barcode scanned back; [python-barcode](https://github.com/WhyNotHugo/python-barcode), [segno](https://github.com/heuer/segno) and [bwip-js](https://github.com/metafloor/bwip-js) - the symbol tables of Code 128 and QR
+- [DejaVu fonts](https://dejavu-fonts.github.io) - the TrueType font of the PDF/A test
+
+**The editor**
+- [abap2UI5](https://github.com/abap2UI5/abap2UI5) - the framework of [app-pdf-forms](https://github.com/abap2UI5-addons/app-pdf-forms)
+- [pdfme](https://pdfme.com), served by [custom-controls](https://github.com/abap2UI5-addons/custom-controls) - the canvas to draw a form on
+
+And the specifications behind it all: the PDF Reference (Adobe, ISO 32000), the Adobe font metrics of the standard fonts, TrueType, PNG, JPEG, zlib, ISO/IEC 15417 (Code 128), 18004 (QR), 16022 (Data Matrix), the GS1 General Specifications, PDF/A (ISO 19005-3) and Factur-X / ZUGFeRD.
+
 ## License
 
 MIT
