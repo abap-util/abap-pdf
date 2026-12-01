@@ -165,6 +165,10 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         "! subtotal row per group, a carry-over at a page break), zebra
         "! stripes and the lines of the cells
         options    TYPE zabaputil_cl_util_pdf_layout=>ty_s_table_options,
+        "! not printed, with or without data - an element an editor has
+        "! taken out for a while and the form still has. In the flow what
+        "! follows moves up, in an absolute form its space stays empty
+        hidden     TYPE abap_bool,
       END OF ty_s_element.
     TYPES ty_t_element TYPE STANDARD TABLE OF ty_s_element WITH EMPTY KEY.
 
@@ -519,8 +523,9 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
       RETURNING
         VALUE(result) TYPE REF TO data.
 
-    "! The condition of an element holds - always without data, so that a
-    "! form printed without data shows all of it
+    "! The element is printed: it is not hidden, and its condition holds -
+    "! the condition always without data, so that a form printed without
+    "! data shows all of it
     CLASS-METHODS is_shown
       IMPORTING
         element       TYPE ty_s_element
@@ -1432,6 +1437,10 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
 
     FIELD-SYMBOLS <value> TYPE any.
 
+    " hidden is hidden, whatever the data says
+    IF element-hidden = abap_true.
+      RETURN.
+    ENDIF.
     result = abap_true.
     DATA(lv_condition) = condense( element-condition ).
     IF lv_condition IS INITIAL OR with_data = abap_false.
@@ -1478,7 +1487,10 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
       RETURN.
     ENDIF.
     LOOP AT form-t_element ASSIGNING FIELD-SYMBOL(<element>).
-      IF to_upper( condense( <element>-block ) ) = lv_name AND <element>-type <> cs_type-repeat.
+      " a hidden element is no part of its block: a block is printed
+      " without its rows too, where no condition is asked
+      IF to_upper( condense( <element>-block ) ) = lv_name AND <element>-type <> cs_type-repeat
+          AND <element>-hidden = abap_false.
         INSERT <element> INTO TABLE result.
       ENDIF.
     ENDLOOP.
