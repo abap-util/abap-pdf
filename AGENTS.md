@@ -26,6 +26,15 @@ raise one exception - both are technical-api's, and this repository carries copi
   `sync-check` (a change made only here fails) and reports what its `main` has more.
 - Nothing else is a dependency: abapGit installs this repository alone.
 
+## The work of others
+
+`LICENSES-THIRD-PARTY.txt` lists what of the work of others is **in** the classes, with its
+notice and its licence: the projects the classes started from, the copies of the context
+class, tables and numbers taken from a library or a vendor. **Whoever takes something over
+adds it there in the same change** - code, a table, a profile, a font. What the classes are
+only checked with belongs into the README, not there. A consumer that vendors the classes
+takes that file along.
+
 ## Consumers
 
 [abap2UI5-addons/app-pdf-forms](https://github.com/abap2UI5-addons/app-pdf-forms), the form

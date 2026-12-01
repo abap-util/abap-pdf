@@ -125,4 +125,7 @@ abap-pdf stands on the work of others:
 
 ## License
 
-MIT
+MIT - see [LICENSE](LICENSE). What of the work of others is in the classes - the two projects they
+started from, the copies of the context class, the tables of the barcodes, the font metrics of
+Adobe - is listed with its notice and its licence in
+[LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt).
