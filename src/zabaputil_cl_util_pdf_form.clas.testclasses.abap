@@ -117,6 +117,7 @@ CLASS ltcl_form DEFINITION FINAL
     METHODS absolute_text_next_page FOR TESTING.
     METHODS condition_flow          FOR TESTING.
     METHODS condition_absolute      FOR TESTING.
+    METHODS hidden_is_not_printed   FOR TESTING.
     METHODS repeat_flow             FOR TESTING.
     METHODS repeat_flow_without_data FOR TESTING.
     METHODS repeat_absolute         FOR TESTING.
@@ -1069,6 +1070,53 @@ CLASS ltcl_form IMPLEMENTATION.
         ( type = zabaputil_cl_util_pdf_form=>cs_type-text fixed = abap_true x = 20 y = 30 text = `Name` ) ).
     cl_abap_unit_assert=>assert_equals( exp = zabaputil_cl_util_pdf_form=>build( ls_fixed )->page( 1 )->content( )
                                         act = lo_pdf->page( 1 )->content( ) ).
+  ENDMETHOD.
+
+  METHOD hidden_is_not_printed.
+    INSERT VALUE #( pos = 30 ) INTO TABLE ms_data-t_items.
+    ms_form-t_element = VALUE #(
+        ( type = zabaputil_cl_util_pdf_form=>cs_type-text text = `Before` )
+        ( type = zabaputil_cl_util_pdf_form=>cs_type-text text = `Hidden` hidden = abap_true )
+        ( type = zabaputil_cl_util_pdf_form=>cs_type-text text = `With a condition` hidden = abap_true condition = `NAME` )
+        ( type = zabaputil_cl_util_pdf_form=>cs_type-text fixed = abap_true x = 20 y = 200 text = `Fixed` hidden = abap_true )
+        ( type = zabaputil_cl_util_pdf_form=>cs_type-repeat name = `item` source = `t_items` )
+        ( type = zabaputil_cl_util_pdf_form=>cs_type-text block = `item` text = `Item {POS}` )
+        ( type = zabaputil_cl_util_pdf_form=>cs_type-text block = `item` text = `Of the block` hidden = abap_true )
+        ( type = zabaputil_cl_util_pdf_form=>cs_type-text text = `After` ) ).
+
+    " in the flow what follows moves up: the form prints as the one without
+    " the hidden elements - with data and without
+    DATA(ls_without) = ms_form.
+    DELETE ls_without-t_element WHERE hidden = abap_true.
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( val  = ms_form
+                                                 data = ms_data ).
+    cl_abap_unit_assert=>assert_equals( exp = 0 act = shown( pdf = lo_pdf page = 1 text = `Hidden` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 0 act = shown( pdf = lo_pdf page = 1 text = `Of the block` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1 act = shown( pdf = lo_pdf page = 1 text = `Item 10` ) ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = zabaputil_cl_util_pdf_form=>build( val  = ls_without
+                                            data = ms_data )->page( 1 )->content( )
+        act = lo_pdf->page( 1 )->content( ) ).
+    cl_abap_unit_assert=>assert_equals( exp = zabaputil_cl_util_pdf_form=>build( ls_without )->page( 1 )->content( )
+                                        act = zabaputil_cl_util_pdf_form=>build( ms_form )->page( 1 )->content( ) ).
+
+    " the form still has them: its text says so, and reads back the same
+    DATA(lv_text) = zabaputil_cl_util_pdf_form=>stringify( ms_form ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_text CS `<HIDDEN>` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = ms_form act = zabaputil_cl_util_pdf_form=>parse( lv_text ) ).
+    cl_abap_unit_assert=>assert_false( xsdbool( zabaputil_cl_util_pdf_form=>stringify( ls_without ) CS `<HIDDEN>` ) ).
+
+    " on a canvas its space stays empty, and the switch to the canvas keeps it
+    DATA(ls_drawn) = zabaputil_cl_util_pdf_form=>to_absolute( val  = ms_form
+                                                         data = ms_data ).
+    cl_abap_unit_assert=>assert_true( ls_drawn-t_element[ 2 ]-hidden ).
+    DATA(ls_shown) = ls_drawn.
+    DELETE ls_shown-t_element WHERE hidden = abap_true.
+    cl_abap_unit_assert=>assert_equals(
+        exp = zabaputil_cl_util_pdf_form=>build( val  = ls_shown
+                                            data = ms_data )->page( 1 )->content( )
+        act = zabaputil_cl_util_pdf_form=>build( val  = ls_drawn
+                                            data = ms_data )->page( 1 )->content( ) ).
   ENDMETHOD.
 
   METHOD repeat_flow.
