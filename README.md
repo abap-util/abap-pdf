@@ -1,6 +1,6 @@
 # abap-pdf
 
-Build PDF forms purely in ABAP. No Adobe Document Services, no spool, no form objects - just classes.
+Build PDF forms purely in ABAP. One Form is one ABAP Class.
 
 Runs on ABAP Cloud, on Standard ABAP from 7.50 on, and (branch `702`) down to NetWeaver 7.02.
 
