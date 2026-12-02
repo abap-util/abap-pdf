@@ -184,6 +184,34 @@ CLASS zabaputil_cl_util_pdf DEFINITION
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_struct.
 
+    "! Sign the file when it is rendered: an invisible signature field on
+    "! the first page, with a signature over the whole file that a viewer
+    "! checks - who signed, and that nothing was changed since. render( )
+    "! writes the file with room for the signature, hands the signer the
+    "! bytes around that room and puts in what it returns
+    "! @parameter signer    | who signs
+    "! @parameter name      | the person or authority that signs, when the
+    "!                        certificate does not say it
+    "! @parameter reason    | why: `Approved`
+    "! @parameter location  | where: `Walldorf`
+    "! @parameter contact   | how the signer is reached to check the signature
+    "! @parameter size      | the room for the signature, in bytes - render( )
+    "!                        raises when the signer returns more
+    "! @parameter subfilter | what the signature is: adbe.pkcs7.detached, or
+    "!                        ETSI.CAdES.detached for PAdES - the signer has
+    "!                        to make it that
+    METHODS set_signature
+      IMPORTING
+        signer        TYPE REF TO zabaputil_if_util_pdf_signer
+        name          TYPE clike OPTIONAL
+        reason        TYPE clike OPTIONAL
+        location      TYPE clike OPTIONAL
+        contact       TYPE clike OPTIONAL
+        size          TYPE i DEFAULT 8192
+        subfilter     TYPE clike DEFAULT `adbe.pkcs7.detached`
+      RETURNING
+        VALUE(result) TYPE REF TO zabaputil_cl_util_pdf.
+
     "! A description of the XMP metadata of a PDF/A file of its own - an
     "! rdf:Description element, as ZUGFeRD / Factur-X asks for
     METHODS add_xmp
@@ -302,6 +330,29 @@ CLASS zabaputil_cl_util_pdf DEFINITION
     DATA mo_struct     TYPE REF TO zabaputil_cl_util_pdf_struct.
     DATA mv_pdfua      TYPE abap_bool.
     DATA mv_language   TYPE string.
+    TYPES:
+      BEGIN OF ty_s_signature,
+        signer    TYPE REF TO zabaputil_if_util_pdf_signer,
+        name      TYPE string,
+        reason    TYPE string,
+        location  TYPE string,
+        contact   TYPE string,
+        size      TYPE i,
+        subfilter TYPE string,
+        "! tagged: the Form element of the field
+        element   TYPE i,
+      END OF ty_s_signature.
+    DATA ms_signature TYPE ty_s_signature.
+    " what stands in the file until it is signed: the room for the byte
+    " range, three numbers of ten digits
+    CONSTANTS c_byte_range TYPE string VALUE `/ByteRange [0 0000000000 0000000000 0000000000]`.
+
+    "! Put the signature into a file that has room for it
+    METHODS sign
+      IMPORTING
+        file          TYPE xstring
+      RETURNING
+        VALUE(result) TYPE xstring.
 
     "! The size of a page format in points
     CLASS-METHODS format_size
@@ -512,6 +563,95 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     LOOP AT mt_page INTO lo_page.
       lo_page->set_structure( mo_struct ).
     ENDLOOP.
+
+  ENDMETHOD.
+
+  METHOD set_signature.
+
+    result = me.
+    IF size < 1.
+      RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+        EXPORTING
+          val = `PDF: a signature needs room - set_signature( size = )`.
+    ENDIF.
+    DATA(lv_element) = ms_signature-element.
+    ms_signature = VALUE #( signer    = signer
+                            name      = name
+                            reason    = reason
+                            location  = location
+                            contact   = contact
+                            size      = size
+                            subfilter = condense( CONV string( subfilter ) )
+                            element   = lv_element ).
+
+  ENDMETHOD.
+
+  METHOD sign.
+
+    DATA lv_hex TYPE string.
+    DATA lv_pos TYPE i.
+
+    lv_hex = file.
+    " the room of the byte range, at a byte: a position in the hex text
+    " that is even
+    DATA(lv_marker) = zabaputil_cl_util_pdf_writer=>hex( |{ c_byte_range } /Contents <| ).
+    lv_pos = find( val = lv_hex
+                   sub = lv_marker ).
+    WHILE lv_pos >= 0 AND lv_pos MOD 2 = 1.
+      lv_pos = find( val = lv_hex
+                     sub = lv_marker
+                     off = lv_pos + 1 ).
+    ENDWHILE.
+    IF lv_pos < 0.
+      RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+        EXPORTING
+          val = `PDF: the file has no room for a signature`.
+    ENDIF.
+
+    " what is signed: from the start to the bracket that opens the
+    " signature, and from behind the one that closes it to the end
+    DATA(lv_open) = ( lv_pos + strlen( lv_marker ) ) DIV 2 - 1.
+    DATA(lv_close) = lv_open + 1 + ms_signature-size * 2 + 1.
+    DATA(lv_total) = strlen( lv_hex ) DIV 2.
+    " the numbers in the room of the zeros, blanks behind them
+    DATA(lv_range) = |/ByteRange [0 { lv_open } { lv_close } { lv_total - lv_close }|.
+    lv_range = zabaputil_cl_util_pdf_context=>c_pad_right( val = lv_range
+                                                       len = strlen( c_byte_range ) - 1 ) && `]`.
+    lv_hex = substring( val = lv_hex
+                        len = lv_pos ) &&
+             zabaputil_cl_util_pdf_writer=>hex( lv_range ) &&
+             substring( val = lv_hex
+                        off = lv_pos + strlen( c_byte_range ) * 2 ).
+
+    DATA lv_signed TYPE xstring.
+    DATA lv_signed_hex TYPE string.
+    lv_signed_hex = substring( val = lv_hex
+                               len = lv_open * 2 ) &&
+                    substring( val = lv_hex
+                               off = lv_close * 2 ).
+    lv_signed = lv_signed_hex.
+    DATA(lv_signature) = ms_signature-signer->sign( lv_signed ).
+    IF lv_signature IS INITIAL.
+      RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+        EXPORTING
+          val = `PDF: the signer returned no signature`.
+    ENDIF.
+    IF xstrlen( lv_signature ) > ms_signature-size.
+      RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+        EXPORTING
+          val = |PDF: the signature has { xstrlen( lv_signature ) } bytes, the room is for | &&
+                |{ ms_signature-size } - set_signature( size = )|.
+    ENDIF.
+
+    " the signature as a hex string of the file: its digits are characters
+    DATA lv_digits TYPE string.
+    lv_digits = lv_signature.
+    lv_hex = substring( val = lv_hex
+                        len = ( lv_open + 1 ) * 2 ) &&
+             zabaputil_cl_util_pdf_writer=>hex( lv_digits ) &&
+             substring( val = lv_hex
+                        off = ( lv_open + 1 + strlen( lv_digits ) ) * 2 ).
+    result = lv_hex.
 
   ENDMETHOD.
 
@@ -1212,6 +1352,8 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     ENDIF.
 
     DATA(lo_writer) = NEW zabaputil_cl_util_pdf_writer( mv_compress ).
+    " written once more, the annotations get other numbers
+    mo_struct->reset_annotations( ).
 
     " encrypted: the identifier first, the key depends on it
     DATA lv_crypt_id TYPE i.
@@ -1222,6 +1364,12 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
           EXPORTING
             val = `PDF/A: an archive file is not encrypted`.
+      ENDIF.
+      " the signature is the one string of an encrypted file that is not
+      IF ms_signature-signer IS BOUND.
+        RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+          EXPORTING
+            val = `PDF: a file is signed or encrypted, not both`.
       ENDIF.
       lv_crypt_file_id = to_upper( zabaputil_cl_util_pdf_context=>uuid_get_c32( ) ).
       lo_crypt = NEW #( user        = mv_user
@@ -1332,6 +1480,33 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                     CHANGING  fonts   = lv_field_fonts
                               t_field = lt_field_id ).
       lv_annots = lv_annots && lv_field_refs.
+      " the field of the signature: on the first page, without a size -
+      " nobody sees it, a viewer lists it
+      IF ms_signature-signer IS BOUND AND lv_page_index = 1.
+        DATA(lv_signature) = lo_writer->reserve( ).
+        DATA(lv_signature_field) = lo_writer->reserve( ).
+        DATA(lv_signature_tagged) = ``.
+        IF mv_pdfua = abap_true.
+          lv_signature_tagged = | /StructParent { lv_struct_key }|.
+        ENDIF.
+        lo_writer->set_object(
+            id  = lv_signature_field
+            val = |<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /TU (Signature) | &&
+                  |/V { lv_signature } 0 R /F 132 /Rect [0 0 0 0]{ lv_signature_tagged } >>| ).
+        lv_annots = lv_annots && | { lv_signature_field } 0 R|.
+        IF mv_pdfua = abap_true.
+          IF ms_signature-element = 0.
+            ms_signature-element = mo_struct->add( tag = `Form`
+                                                   alt = `Signature` ).
+          ENDIF.
+          mo_struct->annotation( id     = ms_signature-element
+                                 page   = lo_page
+                                 object = lv_signature_field
+                                 key    = lv_struct_key ).
+          lv_struct_key = lv_struct_key + 1.
+        ENDIF.
+        INSERT | { lv_signature_field } 0 R| INTO TABLE lt_field_id.
+      ENDIF.
       LOOP AT lo_page->gotos( ) INTO DATA(ls_goto).
         IF ls_goto-page < 1 OR ls_goto-page > lines( mt_page ).
           CONTINUE.
@@ -1394,8 +1569,15 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     ENDIF.
     lv_catalog_extra = lv_catalog_extra && write_attachments( lo_writer ).
     IF lt_field_id IS NOT INITIAL.
-      lv_catalog_extra = |{ lv_catalog_extra } /AcroForm << /Fields [{ concat_lines_of( lt_field_id ) } ] | &&
-                         |/DA (/Helv 0 Tf 0 g) /DR << /Font <<{ lv_field_fonts } >> >> >>|.
+      " a signature: a viewer is told that there is one, and to add to
+      " the file instead of writing it anew
+      DATA(lv_sig_flags) = COND string( WHEN ms_signature-signer IS BOUND THEN ` /SigFlags 3` ).
+      IF lv_field_fonts IS INITIAL.
+        lv_catalog_extra = |{ lv_catalog_extra } /AcroForm << /Fields [{ concat_lines_of( lt_field_id ) } ]{ lv_sig_flags } >>|.
+      ELSE.
+        lv_catalog_extra = |{ lv_catalog_extra } /AcroForm << /Fields [{ concat_lines_of( lt_field_id ) } ] | &&
+                           |/DA (/Helv 0 Tf 0 g) /DR << /Font <<{ lv_field_fonts } >> >>{ lv_sig_flags } >>|.
+      ENDIF.
     ENDIF.
 
     IF mv_language IS NOT INITIAL.
@@ -1414,10 +1596,12 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     DATA lv_date     TYPE string.
     DATA lv_pdf_date TYPE string.
     DATA lv_file_id  TYPE string.
-    IF mv_pdfa = abap_true OR mv_pdfua = abap_true.
+    IF mv_pdfa = abap_true OR mv_pdfua = abap_true OR ms_signature-signer IS BOUND.
       DATA(lv_stamp) = |{ zabaputil_cl_util_pdf_context=>time_get_timestamp( ) }|.
       lv_date = |{ lv_stamp(4) }-{ lv_stamp+4(2) }-{ lv_stamp+6(2) }T{ lv_stamp+8(2) }:{ lv_stamp+10(2) }:{ lv_stamp+12(2) }+00:00|.
       lv_pdf_date = |D:{ lv_stamp(14) }+00'00'|.
+    ENDIF.
+    IF mv_pdfa = abap_true OR mv_pdfua = abap_true.
       DATA(lv_metadata) = lo_writer->add_stream(
           dict     = `/Type /Metadata /Subtype /XML`
           content  = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( xmp( lv_date ) )
@@ -1435,6 +1619,30 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                                                   |{ lv_stamp }{ lines( mt_page ) }{ lines( mt_font ) }{ lv_kids }| ) )
                               len = 32 ).
     ENDIF.
+    " the signature: what it is, when and why - and room for it, zeros
+    " until sign( ) has the bytes around them
+    IF ms_signature-signer IS BOUND.
+      DATA(lv_signature_info) = ``.
+      IF ms_signature-name IS NOT INITIAL.
+        lv_signature_info = | /Name <{ zabaputil_cl_util_pdf_writer=>hex_utf16( ms_signature-name ) }>|.
+      ENDIF.
+      IF ms_signature-reason IS NOT INITIAL.
+        lv_signature_info = |{ lv_signature_info } /Reason <{ zabaputil_cl_util_pdf_writer=>hex_utf16( ms_signature-reason ) }>|.
+      ENDIF.
+      IF ms_signature-location IS NOT INITIAL.
+        lv_signature_info = |{ lv_signature_info } /Location <{ zabaputil_cl_util_pdf_writer=>hex_utf16( ms_signature-location ) }>|.
+      ENDIF.
+      IF ms_signature-contact IS NOT INITIAL.
+        lv_signature_info = |{ lv_signature_info } /ContactInfo <{ zabaputil_cl_util_pdf_writer=>hex_utf16( ms_signature-contact ) }>|.
+      ENDIF.
+      lo_writer->set_object(
+          id  = lv_signature
+          val = |<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /{ ms_signature-subfilter } | &&
+                |{ c_byte_range } /Contents <{ repeat( val = `0`
+                                                       occ = ms_signature-size * 2 ) }> | &&
+                |/M ({ lv_pdf_date }){ lv_signature_info } >>| ).
+    ENDIF.
+
     DATA(lv_catalog) = lo_writer->add_object( |<< /Type /Catalog /Pages { lv_pages } 0 R{ lv_catalog_extra } >>| ).
 
     " text strings in UTF-16: a title is not limited to one code page
@@ -1459,9 +1667,17 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                                   info    = lv_info_id
                                   version = `1.7`
                                   id      = lv_file_id ).
+    ELSEIF ms_signature-signer IS BOUND.
+      " a SHA-256 digest is of PDF 1.6
+      result = lo_writer->render( root    = lv_catalog
+                                  info    = lv_info_id
+                                  version = `1.6` ).
     ELSE.
       result = lo_writer->render( root = lv_catalog
                                   info = lv_info_id ).
+    ENDIF.
+    IF ms_signature-signer IS BOUND.
+      result = sign( result ).
     ENDIF.
 
   ENDMETHOD.

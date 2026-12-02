@@ -1,3 +1,24 @@
+"! A signer for the tests: it keeps what it was given, and returns what it was told to
+CLASS lcl_signer DEFINITION FINAL.
+
+  PUBLIC SECTION.
+
+    INTERFACES zabaputil_if_util_pdf_signer.
+
+    DATA mv_data      TYPE xstring.
+    DATA mv_signature TYPE xstring.
+
+ENDCLASS.
+
+CLASS lcl_signer IMPLEMENTATION.
+
+  METHOD zabaputil_if_util_pdf_signer~sign.
+    mv_data = data.
+    result = mv_signature.
+  ENDMETHOD.
+
+ENDCLASS.
+
 CLASS ltcl_pdf DEFINITION FINAL
   FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
 
@@ -27,6 +48,11 @@ CLASS ltcl_pdf DEFINITION FINAL
     METHODS attachments             FOR TESTING.
     METHODS invoice                 FOR TESTING.
     METHODS form_fields             FOR TESTING.
+    METHODS signature_in_its_room   FOR TESTING.
+    METHODS signature_field         FOR TESTING.
+    METHODS signature_refused       FOR TESTING.
+    METHODS signature_tagged        FOR TESTING.
+    METHODS pdfua_rendered_twice    FOR TESTING.
     METHODS language_in_catalog     FOR TESTING.
     METHODS pdfua_tagged_file       FOR TESTING.
     METHODS pdfua_links             FOR TESTING.
@@ -777,6 +803,195 @@ CLASS ltcl_pdf IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = 1
                                         act = count( val = lv_hex
                                                      sub = zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>` ) ) ).
+  ENDMETHOD.
+
+  METHOD signature_in_its_room.
+    " the file has room for the signature; the signer gets every byte
+    " around that room, and the byte range says which they are
+    DATA lv_hex    TYPE string.
+    DATA lv_signed TYPE string.
+    DATA(lo_signer) = NEW lcl_signer( ).
+    lo_signer->mv_signature = `3082ABCDEF`.
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->add_page( ).
+    lo_pdf->set_signature( signer = lo_signer
+                           size   = 16 ).
+    DATA(lv_file) = lo_pdf->render( ).
+    check_xref( lv_file ).
+    lv_hex = lv_file.
+    lv_signed = lo_signer->mv_data.
+
+    " the signature in hex digits, zeros up to the 16 bytes
+    DATA(lv_contents) = zabaputil_cl_util_pdf_writer=>hex( `/Contents <3082ABCDEF0000000000000000000000> /M (D:` ).
+    DATA(lv_at) = find( val = lv_hex
+                        sub = lv_contents ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_at > 0 ) ).
+    " the bracket that opens the signature and the byte behind the one that closes it
+    DATA(lv_open) = lv_at DIV 2 + 10.
+    DATA(lv_close) = lv_open + 34.
+    DATA(lv_total) = strlen( lv_hex ) DIV 2.
+    " the byte range: as wide as its room, blanks behind the numbers
+    DATA(lv_range) = |/ByteRange [0 { lv_open } { lv_close } { lv_total - lv_close }|.
+    lv_range = zabaputil_cl_util_pdf_context=>c_pad_right( val = lv_range
+                                                       len = 46 ) && `] /Contents `.
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = lv_range && `<` ) ).
+    " what was signed: the file without the signature and its brackets
+    cl_abap_unit_assert=>assert_equals( exp = lv_total - 34
+                                        act = strlen( lv_signed ) DIV 2 ).
+    cl_abap_unit_assert=>assert_equals( exp = substring( val = lv_hex
+                                                         len = lv_open * 2 ) && substring( val = lv_hex
+                                                                                           off = lv_close * 2 )
+                                        act = lv_signed ).
+    " the bytes that were signed carry their own range
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_signed CS zabaputil_cl_util_pdf_writer=>hex( lv_range ) ) ).
+  ENDMETHOD.
+
+  METHOD signature_field.
+    " an invisible field on the first page, announced in the catalog, in
+    " a file of PDF 1.6; what the signature says about itself
+    DATA(lo_signer) = NEW lcl_signer( ).
+    lo_signer->mv_signature = `30`.
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->add_page( ).
+    lo_pdf->add_page( ).
+    lo_pdf->set_signature( signer    = lo_signer
+                           name      = `Ada`
+                           reason    = `Approved`
+                           location  = `Bonn`
+                           contact   = `ada@example.org`
+                           size      = 4
+                           subfilter = `ETSI.CAdES.detached` ).
+    DATA(lv_file) = lo_pdf->render( ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `%PDF-1.6` ) ).
+    cl_abap_unit_assert=>assert_true( has(
+        file = lv_file
+        text = `<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /TU (Signature) /V 4 0 R /F 132 /Rect [0 0 0 0] >>` ) ).
+    " once, on the first page
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/Annots [ 5 0 R ] >>` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/AcroForm << /Fields [ 5 0 R ] /SigFlags 3 >>` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /ETSI.CAdES.detached /ByteRange [0 ` ) ).
+    cl_abap_unit_assert=>assert_true( has(
+        file = lv_file
+        text = |/Name <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Ada` ) }> | &&
+               |/Reason <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Approved` ) }> | &&
+               |/Location <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Bonn` ) }> | &&
+               |/ContactInfo <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `ada@example.org` ) }> >>| ) ).
+    " next to the fields of a form: one AcroForm for both
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->add_page( )->field_text( name = `a`
+                                     x    = 10
+                                     y    = 10
+                                     w    = 100
+                                     h    = 20 ).
+    lo_pdf->set_signature( signer = lo_signer
+                           size   = 4 ).
+    lv_file = lo_pdf->render( ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `>> >> /SigFlags 3 >>` ) ).
+    " without a signer, no file changes
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->add_page( ).
+    cl_abap_unit_assert=>assert_false( has( file = lo_pdf->render( )
+                                            text = `/AcroForm` ) ).
+  ENDMETHOD.
+
+  METHOD signature_refused.
+    DATA(lo_signer) = NEW lcl_signer( ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    lo_pdf->add_page( ).
+    " a signer that returns nothing
+    lo_pdf->set_signature( signer = lo_signer
+                           size   = 4 ).
+    TRY.
+        lo_pdf->render( ).
+        cl_abap_unit_assert=>fail( `no signature` ).
+      CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
+    ENDTRY.
+    " more than there is room for
+    lo_signer->mv_signature = `3082010203`.
+    TRY.
+        lo_pdf->render( ).
+        cl_abap_unit_assert=>fail( `too long` ).
+      CATCH zabaputil_cx_util_pdf_error INTO DATA(lx_error).
+        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `5 bytes, the room is for 4` ) ).
+    ENDTRY.
+    " exactly as much is fine
+    lo_signer->mv_signature = `30820102`.
+    cl_abap_unit_assert=>assert_true( has( file = lo_pdf->render( )
+                                           text = `/Contents <30820102> /M` ) ).
+    " no room at all
+    TRY.
+        lo_pdf->set_signature( signer = lo_signer
+                               size   = 0 ).
+        cl_abap_unit_assert=>fail( `no room` ).
+      CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
+    ENDTRY.
+    " signed or encrypted
+    lo_pdf->set_password( `secret` ).
+    TRY.
+        lo_pdf->render( ).
+        cl_abap_unit_assert=>fail( `encrypted` ).
+      CATCH zabaputil_cx_util_pdf_error INTO lx_error.
+        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `signed or encrypted` ) ).
+    ENDTRY.
+  ENDMETHOD.
+
+  METHOD signature_tagged.
+    " in a tagged file the field is a Form element of the structure
+    DATA(lo_signer) = NEW lcl_signer( ).
+    lo_signer->mv_signature = `30`.
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
+    lo_pdf->add_page( ).
+    lo_pdf->set_signature( signer = lo_signer
+                           size   = 4 ).
+    DATA(lv_file) = lo_pdf->render( ).
+    check_xref( lv_file ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/F 132 /Rect [0 0 0 0] /StructParent 1 >>` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = ` ] /Tabs /S /StructParents 0 >>` ) ).
+    cl_abap_unit_assert=>assert_true( has(
+        file = lv_file
+        text = |/S /Form /P | ) ).
+    cl_abap_unit_assert=>assert_true( has(
+        file = lv_file
+        text = |/Alt <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Signature` ) }>| ) ).
+    " written once more: still one Form with one annotation
+    DATA lv_hex TYPE string.
+    lv_hex = lo_pdf->render( ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_hex
+                                                     sub = zabaputil_cl_util_pdf_writer=>hex( `/S /Form ` ) ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_hex
+                                                     sub = zabaputil_cl_util_pdf_writer=>hex( `/Type /OBJR` ) ) ).
+  ENDMETHOD.
+
+  METHOD pdfua_rendered_twice.
+    " a tagged file with a link, written twice: the link is in the
+    " structure once, with the number its annotation has this time
+    DATA lv_hex TYPE string.
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
+    lo_pdf->add_page( )->link( x   = 0
+                               y   = 0
+                               w   = 10
+                               h   = 10
+                               url = `https://example.org` ).
+    lo_pdf->render( ).
+    lv_hex = lo_pdf->render( ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_hex
+                                                     sub = zabaputil_cl_util_pdf_writer=>hex( `/Type /OBJR` ) ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_hex
+                                                     sub = zabaputil_cl_util_pdf_writer=>hex( `/S /Link ` ) ) ).
   ENDMETHOD.
 
 ENDCLASS.

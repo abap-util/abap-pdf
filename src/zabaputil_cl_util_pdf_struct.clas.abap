@@ -109,6 +109,10 @@ CLASS zabaputil_cl_util_pdf_struct DEFINITION
         object TYPE i
         key    TYPE i.
 
+    "! Forget the annotations: a file that is written once more numbers
+    "! its objects anew, and registers them again
+    METHODS reset_annotations.
+
     "! Write the objects of the tree
     "! @parameter writer | the file
     "! @parameter t_page | every page of the document in its order, with
@@ -295,6 +299,12 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
                     page    = page
                     number  = object
                     key     = key ) INTO TABLE mt_kid.
+
+  ENDMETHOD.
+
+  METHOD reset_annotations.
+
+    DELETE mt_kid WHERE kind = cs_kid-annotation.
 
   ENDMETHOD.
 

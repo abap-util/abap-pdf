@@ -92,6 +92,7 @@ To run the editor on your own system, install [app-pdf-forms](https://github.com
 - PDF/A-3b and Factur-X / ZUGFeRD, attachments, bookmarks, form fields, password protection
 - An existing PDF page as the background of a form
 - Tagged PDF for screen readers (PDF/UA-1): headings, paragraphs, tables and figures in a structure tree
+- Digital signatures: the file leaves room, a signer of yours (SSF, a signing service) fills it
 - Hebrew and Arabic: text from right to left, Arabic letters joined (with an embedded font that has them)
 - One form in several languages: `zabaputil_cl_util_pdf_form=>print( data = lo_form language = `de` )`
 
