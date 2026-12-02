@@ -2106,8 +2106,8 @@ CLASS ltcl_form IMPLEMENTATION.
                                      ( text = `Text`                   translation = `` )
                                      language = `fr`
                                      ( text = `Dear {NAME}`            translation = `Bonjour {NAME}` ) ).
-    DATA(ls_german) = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
-                                                        language = `de` ).
+    DATA(ls_german) = zabaputil_cl_util_pdf_form=>to_language( val      = ms_form
+                                                               language = `de` ).
     cl_abap_unit_assert=>assert_equals( exp = `de` act = ls_german-language ).
     cl_abap_unit_assert=>assert_equals( exp = `Lieferschein` act = ls_german-title ).
     cl_abap_unit_assert=>assert_equals( exp = `Lieferschein {NUMBER}` act = ls_german-header ).
@@ -2121,11 +2121,11 @@ CLASS ltcl_form IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `Pos.` act = ls_german-t_element[ 4 ]-t_column[ 1 ]-title ).
     cl_abap_unit_assert=>assert_equals( exp = `Text` act = ls_german-t_element[ 4 ]-t_column[ 2 ]-title ).
     " the translations stay with the form: it can be translated again
-    DATA(ls_french) = zabaputil_cl_util_pdf_form=>translate( val      = ls_german
-                                                        language = `fr` ).
+    DATA(ls_french) = zabaputil_cl_util_pdf_form=>to_language( val      = ls_german
+                                                               language = `fr` ).
     cl_abap_unit_assert=>assert_equals( exp = `Hallo {NAME}` act = ls_french-t_element[ 1 ]-text ).
-    ls_french = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
-                                                  language = `fr` ).
+    ls_french = zabaputil_cl_util_pdf_form=>to_language( val      = ms_form
+                                                         language = `fr` ).
     cl_abap_unit_assert=>assert_equals( exp = `Bonjour {NAME}` act = ls_french-t_element[ 1 ]-text ).
     cl_abap_unit_assert=>assert_equals( exp = `Delivery note` act = ls_french-title ).
   ENDMETHOD.
@@ -2137,22 +2137,22 @@ CLASS ltcl_form IMPLEMENTATION.
                                    text = `Colour` ) ).
     ms_form-t_translation = VALUE #( ( language = `de`    text = `Colour` translation = `Farbe` )
                                      ( language = `en-US` text = `Colour` translation = `Color` ) ).
-    DATA(ls_form) = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
-                                                      language = `DE-at` ).
+    DATA(ls_form) = zabaputil_cl_util_pdf_form=>to_language( val      = ms_form
+                                                             language = `DE-at` ).
     cl_abap_unit_assert=>assert_equals( exp = `Farbe` act = ls_form-t_element[ 1 ]-text ).
     cl_abap_unit_assert=>assert_equals( exp = `DE-at` act = ls_form-language ).
-    ls_form = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
-                                                language = `en-us` ).
+    ls_form = zabaputil_cl_util_pdf_form=>to_language( val      = ms_form
+                                                       language = `en-us` ).
     cl_abap_unit_assert=>assert_equals( exp = `Color` act = ls_form-t_element[ 1 ]-text ).
     " en has none: en-US is no fallback for it
-    ls_form = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
-                                                language = `en` ).
+    ls_form = zabaputil_cl_util_pdf_form=>to_language( val      = ms_form
+                                                       language = `en` ).
     cl_abap_unit_assert=>assert_equals( exp = `Colour` act = ls_form-t_element[ 1 ]-text ).
     cl_abap_unit_assert=>assert_equals( exp = `en` act = ls_form-language ).
     ms_form-language = `en-GB`.
     cl_abap_unit_assert=>assert_equals( exp = ms_form
-                                        act = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
-                                                                                language = `` ) ).
+                                        act = zabaputil_cl_util_pdf_form=>to_language( val      = ms_form
+                                                                                       language = `` ) ).
   ENDMETHOD.
 
   METHOD translate_sums.
@@ -2167,8 +2167,8 @@ CLASS ltcl_form IMPLEMENTATION.
     ms_form-t_translation = VALUE #( language = `de`
                                      ( text = `Total`            translation = `Summe` )
                                      ( text = `To the next page` translation = `Uebertrag` ) ).
-    DATA(ls_form) = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
-                                                      language = `de` ).
+    DATA(ls_form) = zabaputil_cl_util_pdf_form=>to_language( val      = ms_form
+                                                             language = `de` ).
     cl_abap_unit_assert=>assert_equals( exp = `Summe` act = ls_form-t_element[ 1 ]-options-total_text ).
     cl_abap_unit_assert=>assert_equals( exp = `Uebertrag` act = ls_form-t_element[ 1 ]-options-carry_text ).
     cl_abap_unit_assert=>assert_initial( ls_form-t_element[ 1 ]-options-brought_text ).

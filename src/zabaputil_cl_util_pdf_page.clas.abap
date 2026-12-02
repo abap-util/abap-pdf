@@ -1015,11 +1015,20 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
 
   METHOD background.
 
-    " drawn first: what the page draws covers it
+    " drawn first: what the page draws covers it. Tagged, it is an
+    " artifact of its own in front - whatever is open at the end of the
+    " page stays open there
     DATA(lt_content) = mt_content.
+    DATA(lv_artifact) = mv_artifact.
+    DATA(lv_marked) = mv_marked.
     CLEAR mt_content.
+    mv_artifact = abap_false.
+    mv_marked = 0.
     place( page ).
+    artifact_end( ).
     INSERT LINES OF lt_content INTO TABLE mt_content.
+    mv_artifact = lv_artifact.
+    mv_marked = lv_marked.
     result = me.
 
   ENDMETHOD.

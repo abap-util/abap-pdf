@@ -132,6 +132,7 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
     CLASS-DATA gt_range  TYPE STANDARD TABLE OF ty_s_range WITH EMPTY KEY.
     CLASS-DATA gv_probe  TYPE string.
     CLASS-DATA gv_mark   TYPE string.
+    CLASS-DATA gv_ready  TYPE abap_bool.
 
     "! Read the tables, once
     CLASS-METHODS init.
@@ -181,7 +182,7 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
         VALUE(result) TYPE string.
 
     "! Turn the characters from one index to another around
-    CLASS-METHODS reverse
+    CLASS-METHODS turn
       IMPORTING
         first TYPE i
         last  TYPE i
@@ -202,9 +203,10 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA ls_range  TYPE ty_s_range.
     DATA lv_code   TYPE i.
 
-    IF gv_probe IS NOT INITIAL.
+    IF gv_ready = abap_true.
       RETURN.
     ENDIF.
+    gv_ready = abap_true.
 
     " the Arabic letters that have presentation forms: the letter, its
     " isolated form, how many forms follow one another there (Unicode
@@ -312,11 +314,22 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     ENDWHILE.
     INSERT c_lrm INTO TABLE lt_code.
     INSERT c_rlm INTO TABLE lt_code.
-    gv_probe = text_of( lt_code ).
-
-    CLEAR lt_code.
-    INSERT c_rlm INTO TABLE lt_code.
-    gv_mark = text_of( lt_code ).
+    " a system whose code page has no Hebrew and no Arabic cannot hold
+    " these characters: there no text is one from right to left
+    DATA(lv_count) = lines( lt_code ).
+    TRY.
+        gv_probe = text_of( lt_code ).
+        CLEAR lt_code.
+        INSERT c_rlm INTO TABLE lt_code.
+        gv_mark = text_of( lt_code ).
+      CATCH cx_root.
+        CLEAR gv_probe.
+        CLEAR gv_mark.
+    ENDTRY.
+    IF strlen( gv_probe ) <> lv_count OR gv_probe CA `#?`.
+      CLEAR gv_probe.
+      CLEAR gv_mark.
+    ENDIF.
 
   ENDMETHOD.
 
@@ -440,7 +453,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       RETURN.
     ENDIF.
     ASSIGN gt_letter[ code = code ] TO FIELD-SYMBOL(<letter>).
-    IF sy-subrc = 0.
+    IF <letter> IS ASSIGNED.
       result = SWITCH #( <letter>-forms
                          WHEN 4 THEN `D`
                          WHEN 2 THEN `R`
@@ -570,7 +583,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       IF lv_code >= 64336.
         UNASSIGN <form>.
         ASSIGN gt_form[ code = lv_code ] TO <form>.
-        IF sy-subrc = 0.
+        IF <form> IS ASSIGNED.
           INSERT <form>-letter INTO TABLE lt_result.
           IF <form>-second > 0.
             INSERT <form>-second INTO TABLE lt_result.
@@ -603,7 +616,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
 
   ENDMETHOD.
 
-  METHOD reverse.
+  METHOD turn.
 
     DATA(lv_low) = first.
     DATA(lv_high) = last.
@@ -889,9 +902,9 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
           ENDIF.
           lv_end = lv_end + 1.
         ENDWHILE.
-        reverse( EXPORTING first = lv_index
-                           last  = lv_end
-                 CHANGING  chars = lt_char ).
+        turn( EXPORTING first = lv_index
+                        last  = lv_end
+              CHANGING  chars = lt_char ).
         lv_index = lv_end + 1.
       ENDWHILE.
       lv_level = lv_level - 1.
@@ -917,9 +930,9 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       IF lv_end <= lv_count.
         ASSIGN lt_char[ lv_end ] TO <char>.
         IF <char>-level MOD 2 = 1.
-          reverse( EXPORTING first = lv_index
-                             last  = lv_end
-                   CHANGING  chars = lt_char ).
+          turn( EXPORTING first = lv_index
+                          last  = lv_end
+                CHANGING  chars = lt_char ).
         ENDIF.
       ENDIF.
       lv_index = lv_end + 1.

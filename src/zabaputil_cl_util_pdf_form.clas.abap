@@ -271,7 +271,7 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         "! screen reader reads them in
         language      TYPE string,
         t_element     TYPE ty_t_element,
-        "! the texts of the form in other languages, for translate( ) and
+        "! the texts of the form in other languages, for to_language( ) and
         "! the language of print( ), render( ) and build( )
         t_translation TYPE ty_t_translation,
       END OF ty_s_form.
@@ -359,7 +359,7 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
     "! @parameter val      | the form
     "! @parameter data     | a structure with the components the form names, or an
     "!                       object with them as public attributes
-    "! @parameter language | print the form in this language: translate( ) first
+    "! @parameter language | print the form in this language: to_language( ) first
     CLASS-METHODS build
       IMPORTING
         val           TYPE ty_s_form
@@ -372,7 +372,7 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
     "! @parameter val      | the form
     "! @parameter data     | a structure with the components the form names, or an
     "!                       object with them as public attributes
-    "! @parameter language | print the form in this language: translate( ) first
+    "! @parameter language | print the form in this language: to_language( ) first
     CLASS-METHODS render
       IMPORTING
         val           TYPE ty_s_form
@@ -437,7 +437,7 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
     "! @parameter val      | the form
     "! @parameter language | `de`, `fr-CH` - not case-sensitive; without a
     "!                       translation into `de-AT` those into `de` are taken
-    CLASS-METHODS translate
+    CLASS-METHODS to_language
       IMPORTING
         val           TYPE ty_s_form
         language      TYPE clike
@@ -990,8 +990,8 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
 
     " in another language: the same form with its texts translated
     IF language IS NOT INITIAL.
-      DATA(ls_translated) = translate( val      = val
-                                       language = language ).
+      DATA(ls_translated) = to_language( val      = val
+                                         language = language ).
       IF data IS SUPPLIED.
         result = build( val  = ls_translated
                         data = data ).
@@ -2687,7 +2687,7 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
 
   ENDMETHOD.
 
-  METHOD translate.
+  METHOD to_language.
 
     DATA lt_translation TYPE ty_t_translation.
 
