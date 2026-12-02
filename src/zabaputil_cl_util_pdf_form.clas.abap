@@ -78,8 +78,10 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         "! the data (source): in the flow one after the other, in an absolute
         "! form every h mm from its y on
         repeat     TYPE string VALUE `REPEAT`,
-        "! a text that is simple HTML (flow): headings, paragraphs, lists,
-        "! tables, bold and italic - what zabaputil_cl_util_pdf_html reads. The
+        "! a text that is simple HTML: headings, paragraphs, lists, tables,
+        "! bold and italic - what zabaputil_cl_util_pdf_html reads. In the flow,
+        "! or in an absolute form from its y on between x and x + w, as long
+        "! as it is - what stands below it follows, as below a table. The
         "! values of its placeholders are text, never tags
         html       TYPE string VALUE `HTML`,
       END OF cs_type.
@@ -3018,7 +3020,7 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
       ENDIF.
       CASE ls_element-type.
         WHEN cs_type-text OR cs_type-table OR cs_type-line OR cs_type-rect OR cs_type-image OR cs_type-repeat
-            OR cs_type-barcode.
+            OR cs_type-barcode OR cs_type-html.
           INSERT ls_element INTO TABLE lt_element.
       ENDCASE.
     ENDLOOP.
@@ -3054,9 +3056,10 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
         CONTINUE.
       ENDIF.
 
-      IF ls_element-type = cs_type-table.
+      IF ls_element-type = cs_type-table OR ls_element-type = cs_type-html.
         " the flow of the layout, between the edges of the table and from
-        " its top edge on; it goes on on the last page of the document
+        " its top edge on; it goes on on the last page of the document. A
+        " text that is HTML is as long as it is, and flows the same way
         lv_left = ls_element-x.
         lv_right = form-margin_right.
         IF ls_element-w > 0.
@@ -3069,11 +3072,20 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
                              right  = lv_right
                              bottom = form-margin_bottom ).
         layout->set_y( ls_element-y ).
-        flow_table( pdf       = pdf
-                    layout    = layout
-                    element   = ls_element
-                    data      = data
-                    with_data = with_data ).
+        IF ls_element-type = cs_type-html.
+          flow_element( pdf       = pdf
+                        layout    = layout
+                        element   = ls_element
+                        left      = CONV #( lv_left )
+                        data      = data
+                        with_data = with_data ).
+        ELSE.
+          flow_table( pdf       = pdf
+                      layout    = layout
+                      element   = ls_element
+                      data      = data
+                      with_data = with_data ).
+        ENDIF.
         layout->set_margins( left   = form-margin_left
                              top    = form-margin_top
                              right  = form-margin_right

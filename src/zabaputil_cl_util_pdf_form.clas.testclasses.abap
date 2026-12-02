@@ -151,6 +151,7 @@ CLASS ltcl_form DEFINITION FINAL
     METHODS translate_as_text       FOR TESTING.
     METHODS html_element            FOR TESTING.
     METHODS html_values_are_text    FOR TESTING.
+    METHODS html_in_an_absolute_form FOR TESTING.
     METHODS right_to_left_form      FOR TESTING.
     METHODS pdfua_needs             FOR TESTING.
     METHODS pdfua_structure         FOR TESTING.
@@ -2329,6 +2330,35 @@ CLASS ltcl_form IMPLEMENTATION.
     cl_abap_unit_assert=>assert_true( xsdbool( zabaputil_cl_util_pdf_form=>stringify( ms_form ) CS `<RTL>X</RTL>` ) ).
     cl_abap_unit_assert=>assert_equals( exp = ms_form
                                         act = zabaputil_cl_util_pdf_form=>parse( zabaputil_cl_util_pdf_form=>stringify( ms_form ) ) ).
+  ENDMETHOD.
+
+  METHOD html_in_an_absolute_form.
+    " on a canvas the HTML flows from its y on between x and x + w, as
+    " long as it is; what stood below it follows where it ends
+    ms_form-absolute = abap_true.
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-html
+                                   x    = 30
+                                   y    = 50
+                                   w    = 20
+                                   h    = 5
+                                   text = `<p>aaaa bbbb cccc</p><p>dd</p>`
+                                   font = `Courier` )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   x    = 30
+                                   y    = 60
+                                   text = `below`
+                                   font = `Courier` ) ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( ms_form ).
+    DATA(lv_content) = lo_pdf->page( 1 )->content( ).
+    DATA(lo_courier) = lo_pdf->font( `Courier` ).
+    " 30 mm are 85.039 points; 20 mm take nine characters of Courier, so
+    " the third word starts a line
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |Tf 85.039 691.548 Td { lo_courier->encode( `aaaa bbbb` ) } Tj| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |Tf 85.039 679.048 Td { lo_courier->encode( `cccc` ) } Tj| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |Tf 85.039 661.548 Td { lo_courier->encode( `dd` ) } Tj| ) ).
+    " the HTML was drawn 5 mm high and needs more: the text that stood 5 mm
+    " below it follows where the HTML ends
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |Tf 85.039 637.203 Td { lo_courier->encode( `below` ) } Tj| ) ).
   ENDMETHOD.
 
 ENDCLASS.

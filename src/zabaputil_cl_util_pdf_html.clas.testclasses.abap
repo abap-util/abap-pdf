@@ -12,6 +12,7 @@ CLASS ltcl_html DEFINITION FINAL
     METHODS fresh.
 
     METHODS text_as_html            FOR TESTING.
+    METHODS text_without_tags       FOR TESTING.
     METHODS inline_markup           FOR TESTING.
     METHODS blanks_and_line_breaks  FOR TESTING.
     METHODS entities_of_a_text      FOR TESTING.
@@ -269,6 +270,20 @@ CLASS ltcl_html IMPLEMENTATION.
     cl_abap_unit_assert=>assert_true( xsdbool( content( ) CS |BT /F1 10 Tf 533.88 783.28 Td <95> Tj ET| ) ).
     " behind the list the margins and the direction are what they were
     cl_abap_unit_assert=>assert_true( xsdbool( content( ) CS |BT /F1 10 Tf 50 765.78 Td { mo_font->encode( `cd` ) } Tj ET| ) ).
+  ENDMETHOD.
+
+  METHOD text_without_tags.
+    " the text of every block on a line of its own; what is no text of
+    " the document is left out
+    cl_abap_unit_assert=>assert_equals(
+        exp = |Title\nA bold word & more\none\ntwo\nPos Text\n10 Pump\na < b|
+        act = zabaputil_cl_util_pdf_html=>plain_text(
+                  `<head><title>no</title><style>p { x: 1 }</style></head><h1>Title</h1>` &&
+                  |<p>A  <b>bold</b>\n word &amp; more</p><!-- <p>no</p> --><ul><li>one<li>two</ul>| &&
+                  `<table><tr><th>Pos</th><th>Text</th></tr><tr><td>10</td><td>Pump</td></tr></table>a < b` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `plain`
+                                        act = zabaputil_cl_util_pdf_html=>plain_text( `plain` ) ).
+    cl_abap_unit_assert=>assert_initial( zabaputil_cl_util_pdf_html=>plain_text( `<p></p><br>` ) ).
   ENDMETHOD.
 
 ENDCLASS.

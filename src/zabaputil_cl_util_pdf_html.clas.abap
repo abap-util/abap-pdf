@@ -88,6 +88,15 @@ CLASS zabaputil_cl_util_pdf_html DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! What an HTML text says, without its tags: the text of every block
+    "! on a line of its own - for a place that shows text only, a list, a
+    "! preview
+    CLASS-METHODS plain_text
+      IMPORTING
+        val           TYPE clike
+      RETURNING
+        VALUE(result) TYPE string.
+
   PROTECTED SECTION.
 
   PRIVATE SECTION.
@@ -386,6 +395,117 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
                       sub  = `>`
                       with = `&gt;`
                       occ  = 0 ).
+
+  ENDMETHOD.
+
+  METHOD plain_text.
+
+    DATA lv_off   TYPE i.
+    DATA lv_open  TYPE i.
+    DATA lv_close TYPE i.
+    DATA lv_name  TYPE string.
+    DATA lv_rest  TYPE string.
+    DATA lv_line  TYPE string.
+    DATA lt_line  TYPE string_table.
+
+    DATA(lv_html) = CONV string( val ).
+    DATA(lv_len) = strlen( lv_html ).
+    WHILE lv_off < lv_len.
+      lv_open = find( val = lv_html
+                      sub = `<`
+                      off = lv_off ).
+      IF lv_open < 0.
+        lv_open = lv_len.
+      ENDIF.
+      IF lv_open > lv_off.
+        lv_line = lv_line && collapse( substring( val = lv_html
+                                                  off = lv_off
+                                                  len = lv_open - lv_off ) ).
+      ENDIF.
+      IF lv_open >= lv_len.
+        EXIT.
+      ENDIF.
+
+      IF lv_open + 4 <= lv_len.
+        IF substring( val = lv_html
+                      off = lv_open
+                      len = 4 ) = `<!--`.
+          lv_close = find( val = lv_html
+                           sub = `-->`
+                           off = lv_open ).
+          IF lv_close < 0.
+            EXIT.
+          ENDIF.
+          lv_off = lv_close + 3.
+          CONTINUE.
+        ENDIF.
+      ENDIF.
+      lv_close = find( val = lv_html
+                       sub = `>`
+                       off = lv_open ).
+      DATA(lv_first) = ``.
+      IF lv_open + 1 < lv_len.
+        lv_first = to_lower( substring( val = lv_html
+                                        off = lv_open + 1
+                                        len = 1 ) ).
+      ENDIF.
+      " a `<` of the text
+      IF lv_close < 0 OR lv_first IS INITIAL OR NOT lv_first CA `abcdefghijklmnopqrstuvwxyz/!?`.
+        lv_line = lv_line && `&lt;`.
+        lv_off = lv_open + 1.
+        CONTINUE.
+      ENDIF.
+
+      lv_name = to_lower( substring( val = lv_html
+                                     off = lv_open + 1
+                                     len = lv_close - lv_open - 1 ) ).
+      lv_off = lv_close + 1.
+      lv_name = translate( val  = lv_name
+                           from = |\r\n\t|
+                           to   = `   ` ).
+      DATA(lv_closing) = xsdbool( lv_first = `/` ).
+      IF lv_closing = abap_true.
+        lv_name = substring( val = lv_name
+                             off = 1 ).
+      ENDIF.
+      CLEAR lv_rest.
+      SPLIT condense( lv_name ) AT ` ` INTO lv_name lv_rest.
+      lv_name = replace( val  = lv_name
+                         sub  = `/`
+                         with = ``
+                         occ  = 0 ).
+
+      " what is no text of the document
+      IF lv_closing = abap_false AND ( lv_name = `script` OR lv_name = `style` OR lv_name = `head` OR lv_name = `title` ).
+        lv_close = find( val  = lv_html
+                         sub  = |</{ lv_name }|
+                         off  = lv_off
+                         case = abap_false ).
+        IF lv_close < 0.
+          EXIT.
+        ENDIF.
+        lv_off = lv_close.
+        CONTINUE.
+      ENDIF.
+
+      " a block, a row or a line feed ends the line; a cell is a word
+      IF lv_name = `br` OR lv_name = `hr` OR lv_name = `tr` OR lv_name = `table` OR is_block( lv_name ) = abap_true.
+        lv_line = entities( condense( lv_line ) ).
+        IF lv_line IS NOT INITIAL.
+          INSERT lv_line INTO TABLE lt_line.
+        ENDIF.
+        CLEAR lv_line.
+      ELSEIF lv_name = `td` OR lv_name = `th`.
+        lv_line = lv_line && ` `.
+      ENDIF.
+    ENDWHILE.
+
+    lv_line = entities( condense( lv_line ) ).
+    IF lv_line IS NOT INITIAL.
+      INSERT lv_line INTO TABLE lt_line.
+    ENDIF.
+    result = concat_lines_of( table = lt_line
+                              sep   = |\n| ).
 
   ENDMETHOD.
 
