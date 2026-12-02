@@ -14,6 +14,14 @@ CLASS ltcl_layout DEFINITION FINAL
     DATA mo_layout TYPE REF TO zabaputil_cl_util_pdf_layout.
     DATA mo_font   TYPE REF TO zabaputil_if_util_pdf_font.
 
+    METHODS right_to_left_lines     FOR TESTING.
+    METHODS right_to_left_justified FOR TESTING.
+    METHODS tagged_paragraphs       FOR TESTING.
+    METHODS tagged_over_pages       FOR TESTING.
+    METHODS tagged_table            FOR TESTING.
+    METHODS tagged_table_repeats    FOR TESTING.
+    METHODS tagged_margins          FOR TESTING.
+
     METHODS setup.
 
     "! A new document and layout, as every test begins with
@@ -910,6 +918,191 @@ CLASS ltcl_layout IMPLEMENTATION.
     mo_layout->text( words( 48 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 0 act = count( val = mo_pdf->page( 1 )->content( ) sub = `Tj` ) ).
     cl_abap_unit_assert=>assert_equals( exp = 1 act = shown( page = 2 text = words( 16 ) ) ).
+  ENDMETHOD.
+
+  METHOD tagged_paragraphs.
+    " every paragraph is an element: a heading when it is asked for, an
+    " empty line is nothing
+    mo_pdf->set_pdfua( ).
+    mo_layout->text( val = `Title`
+                     tag = `H1` ).
+    mo_layout->text( |one\n\ntwo| ).
+    DATA(lo_struct) = mo_pdf->structure( ).
+    cl_abap_unit_assert=>assert_equals( exp = `H1` act = lo_struct->tag( 2 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `P` act = lo_struct->tag( 3 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `P` act = lo_struct->tag( 4 ) ).
+    cl_abap_unit_assert=>assert_initial( lo_struct->tag( 5 ) ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = |/H1 << /MCID 0 >> BDC\nBT /F1 10 Tf 50 783.28 Td { mo_font->encode( `Title` ) } Tj ET\nEMC\n| &&
+              |/P << /MCID 1 >> BDC\nBT /F1 10 Tf 50 770.78 Td { mo_font->encode( `one` ) } Tj ET\nEMC\n| &&
+              |/P << /MCID 2 >> BDC\nBT /F1 10 Tf 50 745.78 Td { mo_font->encode( `two` ) } Tj ET\nEMC|
+        act = mo_pdf->page( 1 )->content( ) ).
+  ENDMETHOD.
+
+  METHOD tagged_over_pages.
+    " a paragraph of 60 lines: one element, marked once on each page
+    DATA lv_text TYPE string.
+    mo_pdf->set_pdfua( ).
+    DO 60 TIMES.
+      " 82 characters a line: every word is a line
+      lv_text = |{ lv_text }{ repeat( val = `x`
+                                     occ = 80 ) } |.
+    ENDDO.
+    mo_layout->text( lv_text ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = mo_pdf->page_count( ) ).
+    DATA(lv_first) = mo_pdf->page( 1 )->content( ).
+    DATA(lv_second) = mo_pdf->page( 2 )->content( ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_first
+                                                     sub = `/P << /MCID 0 >> BDC` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_first
+                                                     sub = `EMC` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 59
+                                        act = count( val = lv_first
+                                                     sub = ` Tj ET` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_second
+                                                     sub = `/P << /MCID 0 >> BDC` ) ).
+    cl_abap_unit_assert=>assert_initial( mo_pdf->structure( )->tag( 3 ) ).
+  ENDMETHOD.
+
+  METHOD tagged_table.
+    " a table, its rows, the cells of the header row as headers of their
+    " columns; the lines and the grey of the cells are artifacts
+    mo_pdf->set_pdfua( ).
+    DATA(lt_row) = VALUE ty_t_row( ( name = `Nut` qty = 7 ) ).
+    mo_layout->table( columns = VALUE #( ( name = `NAME` title = `Name` width = 100 align = `L` )
+                                         ( name = `QTY`  title = ``     width = 0   align = `R` ) )
+                      rows    = lt_row ).
+    mo_layout->text( `after` ).
+    DATA(lo_struct) = mo_pdf->structure( ).
+    DATA(lt_tag) = VALUE string_table( ( `Document` ) ( `Table` ) ( `TR` ) ( `TH` ) ( `TH` ) ( `TR` ) ( `TD` ) ( `TD` )
+                                       ( `P` ) ).
+    LOOP AT lt_tag INTO DATA(lv_tag).
+      cl_abap_unit_assert=>assert_equals( exp = lv_tag
+                                          act = lo_struct->tag( sy-tabix )
+                                          msg = |element { sy-tabix }| ).
+    ENDLOOP.
+    DATA(lv_content) = mo_pdf->page( 1 )->content( ).
+    " a header cell without a title has no content, the others one each
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_content
+                                                     sub = `/TH << /MCID ` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 2
+                                        act = count( val = lv_content
+                                                     sub = `/TD << /MCID ` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS
+        |/Artifact BMC\n50 773.39 100 18.5 re B\nEMC\n/TH << /MCID 0 >> BDC| ) ).
+    " as many marks as ends, nothing drawn outside of them
+    cl_abap_unit_assert=>assert_equals( exp = count( val = lv_content
+                                                     sub = `EMC` )
+                                        act = count( val = lv_content
+                                                     sub = ` BDC` ) + count( val = lv_content
+                                                                             sub = ` BMC` ) ).
+  ENDMETHOD.
+
+  METHOD tagged_table_repeats.
+    " the header row a page break repeats is read once: on the next page
+    " it is an artifact, as the rows of a carry-over are
+    DATA lt_row TYPE ty_t_row.
+    mo_pdf->set_pdfua( ).
+    DO 50 TIMES.
+      INSERT VALUE #( name = |Row { sy-index }|
+                      qty  = sy-index ) INTO TABLE lt_row.
+    ENDDO.
+    mo_layout->table( columns = VALUE #( ( name = `NAME` title = `Name` width = 100 )
+                                         ( name = `QTY`  title = `Qty`  width = 100 align = `R` ) )
+                      rows    = lt_row
+                      options = VALUE #( t_sum = VALUE #( ( `QTY` ) )
+                                         carry = abap_true ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = mo_pdf->page_count( ) ).
+    DATA(lv_first) = mo_pdf->page( 1 )->content( ).
+    DATA(lv_second) = mo_pdf->page( 2 )->content( ).
+    cl_abap_unit_assert=>assert_equals( exp = 2
+                                        act = count( val = lv_first
+                                                     sub = `/TH << /MCID ` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 0
+                                        act = count( val = lv_second
+                                                     sub = `/TH << /MCID ` ) ).
+    " the header and the carry-over are drawn on the second page all the same
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = shown( page = 2
+                                                     text = `Name` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = shown( page = 2
+                                                     text = `Brought forward` ) ).
+    " 50 rows and the total, two cells each, over both pages
+    cl_abap_unit_assert=>assert_equals( exp = 102
+                                        act = count( val = lv_first
+                                                     sub = `/TD << /MCID ` ) + count( val = lv_second
+                                                                                      sub = `/TD << /MCID ` ) ).
+    " one table, one header row, 50 rows, the total: the last element is its last cell
+    cl_abap_unit_assert=>assert_equals( exp = `TD` act = mo_pdf->structure( )->tag( 2 + 3 + 51 * 3 ) ).
+    cl_abap_unit_assert=>assert_initial( mo_pdf->structure( )->tag( 3 + 3 + 51 * 3 ) ).
+  ENDMETHOD.
+
+  METHOD tagged_margins.
+    " header and footer are on every page and read on none
+    mo_pdf->set_pdfua( ).
+    mo_layout->text( `body` ).
+    mo_layout->set_header( `head` ).
+    mo_layout->set_footer( `Page {page}` ).
+    mo_layout->finish( ).
+    DATA(lv_content) = mo_pdf->page( 1 )->content( ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_content
+                                                     sub = ` BDC` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |EMC\n/Artifact BMC\nBT /F1 8 Tf| ) ).
+    cl_abap_unit_assert=>assert_initial( mo_pdf->structure( )->tag( 3 ) ).
+  ENDMETHOD.
+
+  METHOD right_to_left_lines.
+    " a paragraph that starts with a Hebrew letter: every line of it runs
+    " from right to left, also one that starts with a Latin word - a
+    " mark in front of the line says so
+    DATA(lv_alef) = zabaputil_cl_util_pdf_font_std=>char( 1488 ).
+    DATA(lt_line) = mo_layout->wrap( val   = |{ lv_alef } aa bb|
+                                     width = 30 ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( lt_line ) ).
+    cl_abap_unit_assert=>assert_equals( exp = |{ zabaputil_cl_util_pdf_bidi=>mark( ) }{ lv_alef } aa|
+                                        act = lt_line[ 1 ] ).
+    cl_abap_unit_assert=>assert_equals( exp = |{ zabaputil_cl_util_pdf_bidi=>mark( ) }bb|
+                                        act = lt_line[ 2 ] ).
+    " a paragraph from left to right with a Hebrew word in it has none
+    lt_line = mo_layout->wrap( val   = |aa { lv_alef } bb|
+                               width = 30 ).
+    cl_abap_unit_assert=>assert_equals( exp = |aa { lv_alef }|
+                                        act = lt_line[ 1 ] ).
+    " drawn, the mark is gone and the line is turned: aa stands before
+    " the letter, which Courier writes as a question mark
+    mo_layout->text( val   = |{ lv_alef } aa|
+                     align = `R` ).
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 521.28 783.28 Td <6161203F> Tj ET|
+                                        act = mo_pdf->page( 1 )->content( ) ).
+  ENDMETHOD.
+
+  METHOD right_to_left_justified.
+    " justified: the words of a line from right to left are spread in the
+    " order they are drawn in, the last line of the paragraph ends at the
+    " right margin. 82 characters fit into a line
+    DATA(lv_alef) = zabaputil_cl_util_pdf_font_std=>char( 1488 ).
+    DATA(lv_word) = repeat( val = `x`
+                            occ = 40 ).
+    mo_layout->text( val   = |{ lv_alef } { lv_word } { lv_word } end|
+                     align = `J` ).
+    DATA(lv_content) = mo_pdf->page( 1 )->content( ).
+    SPLIT lv_content AT |\n| INTO TABLE DATA(lt_show).
+    cl_abap_unit_assert=>assert_equals( exp = 3 act = lines( lt_show ) ).
+    " the first line: the long word at the left margin, the letter - a
+    " question mark in Courier - at the right one
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 50 783.28 Td { mo_font->encode( lv_word ) } Tj ET|
+                                        act = lt_show[ 1 ] ).
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 539.28 783.28 Td <3F> Tj ET|
+                                        act = lt_show[ 2 ] ).
+    " the last line: 44 characters that end at 545.28
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 281.28 770.78 Td { mo_font->encode( |{ lv_word } end| ) } Tj ET|
+                                        act = lt_show[ 3 ] ).
   ENDMETHOD.
 
 ENDCLASS.

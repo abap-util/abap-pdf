@@ -13,6 +13,7 @@ CLASS ltcl_reader DEFINITION FINAL
     METHODS incremental_update      FOR TESTING.
     METHODS refused                 FOR TESTING.
     METHODS place_and_background    FOR TESTING.
+    METHODS background_tagged       FOR TESTING.
     METHODS dictionary_values       FOR TESTING.
     METHODS form_letterhead         FOR TESTING.
 
@@ -228,6 +229,37 @@ CLASS ltcl_reader IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals(
         exp = |q 1 0 0 1 0 246.61 cm /P1 Do Q\n1 839.89 1 1 re S\nq 0.5 0 0 0.5 100 444.25 cm /P1 Do Q|
         act = lo_page->content( ) ).
+  ENDMETHOD.
+
+  METHOD background_tagged.
+    " under a tagged page the background is an artifact of its own, in
+    " front of the marks that are there - also of an artifact that is
+    " still open at the end of the page
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    lo_pdf->set_pdfua( ).
+    DATA(lo_import) = lo_pdf->import_page( file_classic( ) ).
+    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_page->tag_begin( tag = `P` )->rect( x = 1
+                                           y = 1
+                                           w = 1
+                                           h = 1 )->tag_end( ).
+    lo_page->rect( x = 1
+                   y = 1
+                   w = 1
+                   h = 1 ).
+    lo_page->background( lo_import ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = |/Artifact BMC\nq 1 0 0 1 0 246.61 cm /P1 Do Q\nEMC\n| &&
+              |/P << /MCID 0 >> BDC\n1 839.89 1 1 re S\nEMC\n/Artifact BMC\n1 839.89 1 1 re S\nEMC|
+        act = lo_page->content( ) ).
+    " and what is drawn next goes on in the artifact that was open
+    lo_page->rect( x = 1
+                   y = 1
+                   w = 1
+                   h = 1 ).
+    cl_abap_unit_assert=>assert_equals( exp = 3
+                                        act = count( val = lo_page->content( )
+                                                     sub = `EMC` ) ).
   ENDMETHOD.
 
   METHOD dictionary_values.

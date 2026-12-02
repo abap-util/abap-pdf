@@ -83,17 +83,22 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
 
-    "! One line of text. Nothing is wrapped
+    "! One line of text. Nothing is wrapped. Hebrew and Arabic are drawn
+    "! from right to left, Arabic letters in the forms they take beside
+    "! their neighbours (zabaputil_cl_util_pdf_bidi)
     "! @parameter x     | where the text starts (align L), is centred (C) or ends (R)
     "! @parameter y     | the baseline of the text
     "! @parameter val   | the text
     "! @parameter align | L, C or R
+    "! @parameter bidi  | abap_false: the text is in the order it is drawn
+    "!                    in already, and is written as it is
     METHODS text
       IMPORTING
         x             TYPE numeric
         y             TYPE numeric
         val           TYPE clike
         align         TYPE clike DEFAULT `L`
+        bidi          TYPE abap_bool DEFAULT abap_true
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
 
@@ -170,6 +175,8 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
     "! @parameter w   | the width
     "! @parameter h   | the height
     "! @parameter url | the address, 7-bit ASCII (percent-encode the rest)
+    "! @parameter alt | on a tagged page: what the link leads to, for a
+    "!                  reader that cannot see it; the address without
     METHODS link
       IMPORTING
         x             TYPE numeric
@@ -177,6 +184,7 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
         w             TYPE numeric
         h             TYPE numeric
         url           TYPE clike
+        alt           TYPE clike OPTIONAL
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
 
@@ -188,7 +196,10 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
         page TYPE i,
         "! from the top of the target page, in the unit of the document
         y    TYPE f,
+        "! on a tagged page: the Link element of the structure
+        element TYPE i,
       END OF ty_s_goto.
+    TYPES ty_t_element TYPE STANDARD TABLE OF i WITH EMPTY KEY.
     TYPES ty_t_goto TYPE STANDARD TABLE OF ty_s_goto WITH EMPTY KEY.
 
     "! An area that leads to a page of the document when it is clicked -
@@ -405,6 +416,41 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
 
+    "! The page belongs to a tagged document (zabaputil_cl_util_pdf=&gt;set_pdfua):
+    "! from now on what is drawn between tag_begin( ) and tag_end( ) is
+    "! content of the structure, everything else an artifact - a line, a
+    "! frame, a page number, nothing a screen reader reads out
+    METHODS set_structure
+      IMPORTING
+        val TYPE REF TO zabaputil_cl_util_pdf_struct.
+
+    "! What is drawn from now on, until tag_end( ), is content of an element
+    "! of the structure - on a page that is not tagged this does nothing.
+    "! Inside another tag_begin( ) it adds nothing: the content is the outer one's
+    "! @parameter tag | a new element of this type below the open one: P, H1, Figure, ...
+    "! @parameter id  | or an element there is (zabaputil_cl_util_pdf_struct=&gt;add) -
+    "!                  a paragraph that goes on on this page, the cell of a table;
+    "!                  without tag and id the open element
+    "! @parameter alt | of a new element: what it shows - a Figure needs it
+    METHODS tag_begin
+      IMPORTING
+        tag           TYPE clike OPTIONAL
+        id            TYPE i DEFAULT 0
+        alt           TYPE clike OPTIONAL
+      RETURNING
+        VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
+
+    "! The end of the content tag_begin( ) started
+    METHODS tag_end
+      RETURNING
+        VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
+
+    "! The elements of the structure the link annotations belong to, a row
+    "! per row of annotations( ) - empty on a page that is not tagged
+    METHODS annotation_elements
+      RETURNING
+        VALUE(result) TYPE ty_t_element.
+
     "! The transparencies the page uses, by the names of their graphics
     "! states - `GS500 0.5 0.5` - for the resources of the document
     METHODS alphas
@@ -454,10 +500,26 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
     " the fill colour at every save( ) not yet restored: restore( ) puts the
     " graphics state back, and with it the colour text( ) compares with
     DATA mt_fill_saved TYPE string_table.
+    " tagged: the structure of the document, how deep in tag_begin( ), the
+    " next identifier of marked content, and whether an artifact is open
+    DATA mo_struct     TYPE REF TO zabaputil_cl_util_pdf_struct.
+    DATA mv_marked     TYPE i.
+    DATA mv_mcid       TYPE i.
+    DATA mv_artifact   TYPE abap_bool.
+    DATA mt_annotation_element TYPE ty_t_element.
 
     METHODS emit
       IMPORTING
         val TYPE string.
+
+    "! An operator that draws nothing - a colour, a line width, q and Q:
+    "! on a tagged page it is no reason to start an artifact
+    METHODS emit_state
+      IMPORTING
+        val TYPE string.
+
+    "! Close the artifact that is open on a tagged page
+    METHODS artifact_end.
 
     "! A horizontal position in points
     METHODS px
@@ -539,7 +601,80 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
 
   METHOD emit.
 
+    " tagged: what is no content of the structure is an artifact - one for
+    " everything drawn in a row, so that the operators of a path stay together
+    IF mo_struct IS BOUND AND mv_marked = 0 AND mv_artifact = abap_false.
+      INSERT `/Artifact BMC` INTO TABLE mt_content.
+      mv_artifact = abap_true.
+    ENDIF.
     INSERT val INTO TABLE mt_content.
+
+  ENDMETHOD.
+
+  METHOD emit_state.
+
+    INSERT val INTO TABLE mt_content.
+
+  ENDMETHOD.
+
+  METHOD artifact_end.
+
+    IF mv_artifact = abap_true.
+      INSERT `EMC` INTO TABLE mt_content.
+      mv_artifact = abap_false.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD set_structure.
+
+    mo_struct = val.
+
+  ENDMETHOD.
+
+  METHOD tag_begin.
+
+    result = me.
+    IF mo_struct IS NOT BOUND.
+      RETURN.
+    ENDIF.
+    mv_marked = mv_marked + 1.
+    IF mv_marked > 1.
+      RETURN.
+    ENDIF.
+    artifact_end( ).
+
+    DATA(lv_element) = id.
+    IF lv_element < 1 AND tag IS NOT INITIAL.
+      lv_element = mo_struct->add( tag = tag
+                                   alt = alt ).
+    ELSEIF lv_element < 1.
+      lv_element = mo_struct->current( ).
+    ENDIF.
+    mo_struct->content( id   = lv_element
+                        page = me
+                        mcid = mv_mcid ).
+    INSERT |/{ mo_struct->tag( lv_element ) } << /MCID { mv_mcid } >> BDC| INTO TABLE mt_content.
+    mv_mcid = mv_mcid + 1.
+
+  ENDMETHOD.
+
+  METHOD tag_end.
+
+    result = me.
+    IF mo_struct IS NOT BOUND OR mv_marked = 0.
+      RETURN.
+    ENDIF.
+    mv_marked = mv_marked - 1.
+    IF mv_marked = 0.
+      INSERT `EMC` INTO TABLE mt_content.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD annotation_elements.
+
+    result = mt_annotation_element.
 
   ENDMETHOD.
 
@@ -634,21 +769,21 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
   METHOD set_fill_color.
 
     mv_fill_color = color( val ).
-    emit( |{ mv_fill_color } rg| ).
+    emit_state( |{ mv_fill_color } rg| ).
     result = me.
 
   ENDMETHOD.
 
   METHOD set_draw_color.
 
-    emit( |{ color( val ) } RG| ).
+    emit_state( |{ color( val ) } RG| ).
     result = me.
 
   ENDMETHOD.
 
   METHOD set_line_width.
 
-    emit( |{ zabaputil_cl_util_pdf_writer=>num( val ) } w| ).
+    emit_state( |{ zabaputil_cl_util_pdf_writer=>num( val ) } w| ).
     result = me.
 
   ENDMETHOD.
@@ -661,12 +796,12 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     lv_dash = dash.
     lv_gap = gap.
     IF lv_dash <= 0.
-      emit( `[] 0 d` ).
+      emit_state( `[] 0 d` ).
     ELSE.
       IF lv_gap <= 0.
         lv_gap = lv_dash.
       ENDIF.
-      emit( |[{ zabaputil_cl_util_pdf_writer=>num( lv_dash ) } { zabaputil_cl_util_pdf_writer=>num( lv_gap ) }] 0 d| ).
+      emit_state( |[{ zabaputil_cl_util_pdf_writer=>num( lv_dash ) } { zabaputil_cl_util_pdf_writer=>num( lv_gap ) }] 0 d| ).
     ENDIF.
     result = me.
 
@@ -678,6 +813,12 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
           val = `PDF: set a font before a text is measured or written (set_font)`.
+    ENDIF.
+    " Arabic is measured in the forms it is drawn in
+    IF zabaputil_cl_util_pdf_bidi=>has_rtl( val ) = abap_true.
+      result = mo_font->width( val  = zabaputil_cl_util_pdf_bidi=>visual( zabaputil_cl_util_pdf_bidi=>shape( val ) )
+                               size = mv_font_size ) / mv_scale.
+      RETURN.
     ENDIF.
     result = mo_font->width( val  = val
                              size = mv_font_size ) / mv_scale.
@@ -701,13 +842,25 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    " Hebrew or Arabic: the letters in their forms, the line in the order
+    " it is drawn in - what a viewer expects, which puts the text it
+    " copies or searches back into the order it is read in
+    IF bidi = abap_true AND zabaputil_cl_util_pdf_bidi=>has_rtl( lv_text ) = abap_true.
+      lv_text = zabaputil_cl_util_pdf_bidi=>visual( zabaputil_cl_util_pdf_bidi=>shape( lv_text ) ).
+      IF lv_text IS INITIAL.
+        RETURN.
+      ENDIF.
+    ENDIF.
+
     lv_x = x.
     DATA(lv_align) = to_upper( align ).
     CASE lv_align.
       WHEN `R`.
-        lv_x = lv_x - text_width( lv_text ).
+        lv_x = lv_x - mo_font->width( val  = lv_text
+                                      size = mv_font_size ) / mv_scale.
       WHEN `C`.
-        lv_x = lv_x - text_width( lv_text ) / 2.
+        lv_x = lv_x - mo_font->width( val  = lv_text
+                                      size = mv_font_size ) / mv_scale / 2.
     ENDCASE.
 
     " a standard font with a fallback font: the characters it does not
@@ -757,9 +910,14 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     lv_y = y.
     lv_w = w.
     lv_h = h.
-    INSERT VALUE #( rect = |{ px( lv_x ) } { py( lv_y + lv_h ) } { px( lv_x + lv_w ) } { py( lv_y ) }|
-                    page = page
-                    y    = target_y ) INTO TABLE mt_goto.
+    DATA lv_element TYPE i.
+    IF mo_struct IS BOUND.
+      lv_element = mo_struct->add( `Link` ).
+    ENDIF.
+    INSERT VALUE #( rect    = |{ px( lv_x ) } { py( lv_y + lv_h ) } { px( lv_x + lv_w ) } { py( lv_y ) }|
+                    page    = page
+                    y       = target_y
+                    element = lv_element ) INTO TABLE mt_goto.
     result = me.
 
   ENDMETHOD.
@@ -857,11 +1015,20 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
 
   METHOD background.
 
-    " drawn first: what the page draws covers it
+    " drawn first: what the page draws covers it. Tagged, it is an
+    " artifact of its own in front - whatever is open at the end of the
+    " page stays open there
     DATA(lt_content) = mt_content.
+    DATA(lv_artifact) = mv_artifact.
+    DATA(lv_marked) = mv_marked.
     CLEAR mt_content.
+    mv_artifact = abap_false.
+    mv_marked = 0.
     place( page ).
+    artifact_end( ).
     INSERT LINES OF lt_content INTO TABLE mt_content.
+    mv_artifact = lv_artifact.
+    mv_marked = lv_marked.
     result = me.
 
   ENDMETHOD.
@@ -869,7 +1036,9 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
   METHOD save.
 
     INSERT mv_fill_color INTO TABLE mt_fill_saved.
-    emit( `q` ).
+    " tagged: q and Q stand outside an artifact, whatever is between them
+    artifact_end( ).
+    emit_state( `q` ).
     result = me.
 
   ENDMETHOD.
@@ -881,7 +1050,8 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
       mv_fill_color = mt_fill_saved[ lv_saved ].
       DELETE mt_fill_saved INDEX lv_saved.
     ENDIF.
-    emit( `Q` ).
+    artifact_end( ).
+    emit_state( `Q` ).
     result = me.
 
   ENDMETHOD.
@@ -903,7 +1073,7 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     lv_x = lv_x * mv_scale.
     lv_y = y.
     lv_y = mv_height - lv_y * mv_scale.
-    emit( |{ zabaputil_cl_util_pdf_writer=>num( lv_cos ) } { zabaputil_cl_util_pdf_writer=>num( lv_sin ) } | &&
+    emit_state( |{ zabaputil_cl_util_pdf_writer=>num( lv_cos ) } { zabaputil_cl_util_pdf_writer=>num( lv_sin ) } | &&
           |{ zabaputil_cl_util_pdf_writer=>num( 0 - lv_sin ) } { zabaputil_cl_util_pdf_writer=>num( lv_cos ) } | &&
           |{ zabaputil_cl_util_pdf_writer=>num( lv_x - lv_cos * lv_x + lv_sin * lv_y ) } | &&
           |{ zabaputil_cl_util_pdf_writer=>num( lv_y - lv_sin * lv_x - lv_cos * lv_y ) } cm| ).
@@ -949,7 +1119,7 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     IF NOT line_exists( mt_alpha[ table_line = lv_entry ] ).
       INSERT lv_entry INTO TABLE mt_alpha.
     ENDIF.
-    emit( |/{ lv_name } gs| ).
+    emit_state( |/{ lv_name } gs| ).
     result = me.
 
   ENDMETHOD.
@@ -1082,6 +1252,12 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     DATA(lv_text) = CONV string( val ).
     IF lv_text IS INITIAL.
       RETURN.
+    ENDIF.
+    IF zabaputil_cl_util_pdf_bidi=>has_rtl( lv_text ) = abap_true.
+      lv_text = zabaputil_cl_util_pdf_bidi=>visual( zabaputil_cl_util_pdf_bidi=>shape( lv_text ) ).
+      IF lv_text IS INITIAL.
+        RETURN.
+      ENDIF.
     ENDIF.
 
     lv_rad = angle.
@@ -1225,9 +1401,19 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     lv_y = y.
     lv_w = w.
     lv_h = h.
+    " tagged: the link is an element of the structure, and says what it is
+    DATA lv_contents TYPE string.
+    IF mo_struct IS BOUND.
+      lv_contents = alt.
+      IF lv_contents IS INITIAL.
+        lv_contents = url.
+      ENDIF.
+      lv_contents = | /Contents <{ zabaputil_cl_util_pdf_writer=>hex_utf16( lv_contents ) }>|.
+      INSERT mo_struct->add( `Link` ) INTO TABLE mt_annotation_element.
+    ENDIF.
     " the address as a hex string: nothing in it has to be escaped
     INSERT |<< /Type /Annot /Subtype /Link /Rect [{ px( lv_x ) } { py( lv_y + lv_h ) } | &&
-           |{ px( lv_x + lv_w ) } { py( lv_y ) }] /Border [0 0 0] | &&
+           |{ px( lv_x + lv_w ) } { py( lv_y ) }] /Border [0 0 0]{ lv_contents } | &&
            |/A << /S /URI /URI <{ zabaputil_cl_util_pdf_writer=>hex( url ) }> >> >>| INTO TABLE mt_annotation.
     result = me.
 
@@ -1244,6 +1430,9 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
 
     result = concat_lines_of( table = mt_content
                               sep   = |\n| ).
+    IF mv_artifact = abap_true.
+      result = |{ result }\nEMC|.
+    ENDIF.
 
   ENDMETHOD.
 

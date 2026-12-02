@@ -91,6 +91,10 @@ To run the editor on your own system, install [app-pdf-forms](https://github.com
 - Barcodes: Code 128, GS1-128, EAN-13, QR, Data Matrix
 - PDF/A-3b and Factur-X / ZUGFeRD, attachments, bookmarks, form fields, password protection
 - An existing PDF page as the background of a form
+- Tagged PDF for screen readers (PDF/UA-1): headings, paragraphs, tables and figures in a structure tree
+- Digital signatures: the file leaves room, a signer of yours (SSF, a signing service) fills it
+- Hebrew and Arabic: text from right to left, Arabic letters joined (with an embedded font that has them)
+- One form in several languages: `zabaputil_cl_util_pdf_form=>print( data = lo_form language = `de` )`
 
 ## Installation
 
@@ -119,7 +123,9 @@ abap-pdf stands on the work of others:
   [poppler](https://poppler.freedesktop.org), [fontTools](https://github.com/fonttools/fonttools),
   [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp), [zxing-wasm](https://github.com/Sec-ant/zxing-wasm),
   [python-barcode](https://github.com/WhyNotHugo/python-barcode), [segno](https://github.com/heuer/segno),
-  [bwip-js](https://github.com/metafloor/bwip-js) and the [DejaVu fonts](https://dejavu-fonts.github.io)
+  [bwip-js](https://github.com/metafloor/bwip-js), [unicode-bidi](https://github.com/servo/unicode-bidi) (through
+  [python-bidi](https://github.com/MeirKriheli/python-bidi)), [arabic-reshaper](https://github.com/mpcabd/python-arabic-reshaper)
+  and the [DejaVu fonts](https://dejavu-fonts.github.io)
 - **The editor:** [abap2UI5](https://github.com/abap2UI5/abap2UI5) and [pdfme](https://pdfme.com), served by
   [custom-controls](https://github.com/abap2UI5-addons/custom-controls)
 
@@ -127,5 +133,5 @@ abap-pdf stands on the work of others:
 
 MIT - see [LICENSE](LICENSE). What of the work of others is in the classes - the two projects they
 started from, the copies of the context class, the tables of the barcodes, the font metrics of
-Adobe - is listed with its notice and its licence in
+Adobe, the character properties of Unicode - is listed with its notice and its licence in
 [LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt).

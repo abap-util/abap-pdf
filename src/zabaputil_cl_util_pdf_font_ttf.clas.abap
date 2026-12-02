@@ -1101,7 +1101,15 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
       ENDIF.
       lv_last = <glyph>-glyph.
       lv_cp = <glyph>-codepoint.
-      IF lv_cp < 65536.
+      IF lv_cp >= 64336 AND lv_cp <= 65268.
+        " an Arabic letter in one of its forms is read as the letter: what
+        " a search looks for. The ligatures of lam and alef behind them
+        " stay what they are - a viewer turns a line from right to left
+        " around character by character, and would read alef, lam
+        lv_text = substring( val = zabaputil_cl_util_pdf_writer=>hex_utf16(
+                                       zabaputil_cl_util_pdf_bidi=>plain( zabaputil_cl_util_pdf_font_std=>char( lv_cp ) ) )
+                             off = 4 ).
+      ELSEIF lv_cp < 65536.
         lv_text = zabaputil_cl_util_pdf_writer=>hex_word( lv_cp ).
       ELSE.
         lv_cp = lv_cp - 65536.

@@ -37,6 +37,13 @@ CLASS ltcl_page DEFINITION FINAL
     METHODS rounded_rectangle       FOR TESTING.
     METHODS free_path               FOR TESTING.
     METHODS rotated_text            FOR TESTING.
+    METHODS text_right_to_left      FOR TESTING.
+    METHODS tag_without_structure   FOR TESTING.
+    METHODS tagged_content          FOR TESTING.
+    METHODS tagged_artifacts        FOR TESTING.
+    METHODS tagged_nested           FOR TESTING.
+    METHODS tagged_element_given    FOR TESTING.
+    METHODS tagged_link             FOR TESTING.
 
     " a PNG file of 2 x 2 pixels
     METHODS image_rgb
@@ -473,6 +480,208 @@ CLASS ltcl_page IMPLEMENTATION.
                            align = `C` ).
     cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 0 1 -1 0 100 694 Tm { mo_font->encode( `AB` ) } Tj ET|
                                         act = mo_page->content( ) ).
+  ENDMETHOD.
+
+  METHOD tag_without_structure.
+    mo_page->set_font( mo_font ).
+    " a page that is not tagged: the content is what it always was
+    mo_page->tag_begin( tag = `P` )->text( x   = 10
+                                           y   = 20
+                                           val = `Hi` )->tag_end( ).
+    mo_page->line( x1 = 0
+                   y1 = 0
+                   x2 = 10
+                   y2 = 0 ).
+    mo_page->link( x   = 0
+                   y   = 0
+                   w   = 10
+                   h   = 10
+                   url = `https://example.org` ).
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 12 Tf 10 780 Td <4869> Tj ET\n0 800 m 10 800 l S|
+                                        act = mo_page->content( ) ).
+    cl_abap_unit_assert=>assert_initial( mo_page->annotation_elements( ) ).
+    DATA(lt_annotation) = mo_page->annotations( ).
+    cl_abap_unit_assert=>assert_false( xsdbool( lt_annotation[ 1 ] CS `/Contents` ) ).
+  ENDMETHOD.
+
+  METHOD tagged_content.
+    mo_page->set_font( mo_font ).
+    " what is between tag_begin( ) and tag_end( ) is content of an element,
+    " numbered on the page from 0
+    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    lo_struct->activate( ).
+    mo_page->set_structure( lo_struct ).
+    mo_page->tag_begin( tag = `H1` )->text( x   = 10
+                                            y   = 20
+                                            val = `Hi` )->tag_end( ).
+    mo_page->tag_begin( tag = `P` )->text( x   = 10
+                                           y   = 40
+                                           val = `Hi` )->tag_end( ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = |/H1 << /MCID 0 >> BDC\nBT /F1 12 Tf 10 780 Td <4869> Tj ET\nEMC\n| &&
+              |/P << /MCID 1 >> BDC\nBT /F1 12 Tf 10 760 Td <4869> Tj ET\nEMC|
+        act = mo_page->content( ) ).
+    " the Document, and below it the two
+    cl_abap_unit_assert=>assert_equals( exp = `H1` act = lo_struct->tag( 2 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `P` act = lo_struct->tag( 3 ) ).
+    " an end without a begin is none
+    mo_page->tag_end( ).
+    cl_abap_unit_assert=>assert_equals( exp = 2
+                                        act = count( val = mo_page->content( )
+                                                     sub = `EMC` ) ).
+  ENDMETHOD.
+
+  METHOD tagged_artifacts.
+    mo_page->set_font( mo_font ).
+    " what is drawn outside of a tag is an artifact: one for all that is
+    " drawn in a row. A colour or a line width starts none, and q and Q
+    " stand outside
+    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    lo_struct->activate( ).
+    mo_page->set_structure( lo_struct ).
+    mo_page->set_line_width( 2 ).
+    mo_page->move_to( x = 0
+                      y = 0 )->line_to( x = 10
+                                        y = 0 )->draw_path( ).
+    mo_page->line( x1 = 0
+                   y1 = 0
+                   x2 = 10
+                   y2 = 0 ).
+    mo_page->save( ).
+    mo_page->rect( x = 0
+                   y = 0
+                   w = 10
+                   h = 10 ).
+    mo_page->tag_begin( tag = `P` )->text( x   = 10
+                                           y   = 20
+                                           val = `Hi` )->tag_end( ).
+    mo_page->restore( ).
+    mo_page->line( x1 = 0
+                   y1 = 0
+                   x2 = 10
+                   y2 = 0 ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = |2 w\n/Artifact BMC\n0 800 m\n10 800 l\nS\n0 800 m 10 800 l S\nEMC\nq\n| &&
+              |/Artifact BMC\n0 790 10 10 re S\nEMC\n/P << /MCID 0 >> BDC\nBT /F1 12 Tf 10 780 Td <4869> Tj ET\nEMC\n| &&
+              |Q\n/Artifact BMC\n0 800 m 10 800 l S\nEMC|
+        act = mo_page->content( ) ).
+    " asked twice, closed once
+    cl_abap_unit_assert=>assert_equals( exp = mo_page->content( ) act = mo_page->content( ) ).
+  ENDMETHOD.
+
+  METHOD tagged_nested.
+    mo_page->set_font( mo_font ).
+    " a tag inside a tag adds nothing: the content is the outer one's
+    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    lo_struct->activate( ).
+    mo_page->set_structure( lo_struct ).
+    mo_page->tag_begin( tag = `P` ).
+    mo_page->tag_begin( tag = `Span` ).
+    mo_page->text( x   = 10
+                   y   = 20
+                   val = `Hi` ).
+    mo_page->tag_end( ).
+    mo_page->line( x1 = 0
+                   y1 = 0
+                   x2 = 10
+                   y2 = 0 ).
+    mo_page->tag_end( ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = |/P << /MCID 0 >> BDC\nBT /F1 12 Tf 10 780 Td <4869> Tj ET\n0 800 m 10 800 l S\nEMC|
+        act = mo_page->content( ) ).
+    cl_abap_unit_assert=>assert_initial( lo_struct->tag( 3 ) ).
+  ENDMETHOD.
+
+  METHOD tagged_element_given.
+    mo_page->set_font( mo_font ).
+    " content of an element there is - a paragraph from the page before -
+    " and, without tag and id, of the open one
+    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    lo_struct->activate( ).
+    mo_page->set_structure( lo_struct ).
+    DATA(lv_cell) = lo_struct->add( `TD` ).
+    mo_page->tag_begin( id = lv_cell )->text( x   = 10
+                                              y   = 20
+                                              val = `Hi` )->tag_end( ).
+    lo_struct->open( tag = `Sect` ).
+    mo_page->tag_begin( )->text( x   = 10
+                                 y   = 20
+                                 val = `Hi` )->tag_end( ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = |/TD << /MCID 0 >> BDC\nBT /F1 12 Tf 10 780 Td <4869> Tj ET\nEMC\n| &&
+              |/Sect << /MCID 1 >> BDC\nBT /F1 12 Tf 10 780 Td <4869> Tj ET\nEMC|
+        act = mo_page->content( ) ).
+    " no element was added for them
+    cl_abap_unit_assert=>assert_initial( lo_struct->tag( 4 ) ).
+  ENDMETHOD.
+
+  METHOD tagged_link.
+    " a link on a tagged page is an element of the structure and says
+    " what it is: its address, or the text it was given
+    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    lo_struct->activate( ).
+    mo_page->set_structure( lo_struct ).
+    mo_page->link( x   = 0
+                   y   = 0
+                   w   = 10
+                   h   = 10
+                   url = `https://example.org` ).
+    mo_page->link( x   = 0
+                   y   = 0
+                   w   = 10
+                   h   = 10
+                   url = `https://example.org`
+                   alt = `Home` ).
+    mo_page->link_page( x    = 0
+                        y    = 0
+                        w    = 10
+                        h    = 10
+                        page = 2 ).
+    DATA(lt_annotation) = mo_page->annotations( ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lt_annotation[ 1 ] CS
+        |/Border [0 0 0] /Contents <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `https://example.org` ) }> /A| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lt_annotation[ 2 ] CS
+        |/Contents <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Home` ) }>| ) ).
+    DATA(lt_element) = mo_page->annotation_elements( ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( lt_element ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `Link` act = lo_struct->tag( lt_element[ 2 ] ) ).
+    DATA(lt_goto) = mo_page->gotos( ).
+    cl_abap_unit_assert=>assert_equals( exp = `Link` act = lo_struct->tag( lt_goto[ 1 ]-element ) ).
+  ENDMETHOD.
+
+  METHOD text_right_to_left.
+    " four Hebrew letters, 12 and ab: a line from right to left is drawn
+    " with ab first, the letters last - Courier has none of them, and
+    " writes question marks. Its width is the same either way
+    DATA(lv_hebrew) = zabaputil_cl_util_pdf_font_std=>char( 1513 ) && zabaputil_cl_util_pdf_font_std=>char( 1500 ) &&
+                      zabaputil_cl_util_pdf_font_std=>char( 1493 ) && zabaputil_cl_util_pdf_font_std=>char( 1501 ).
+    mo_page->set_font( font = mo_font
+                       size = 10 ).
+    mo_page->text( x   = 10
+                   y   = 20
+                   val = |{ lv_hebrew } 12 ab| ).
+    cl_abap_unit_assert=>assert_equals( exp = `BT /F1 10 Tf 10 780 Td <6162203132203F3F3F3F> Tj ET`
+                                        act = mo_page->content( ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 60
+                                        act = mo_page->text_width( |{ lv_hebrew } 12 ab| ) ).
+    " a text that is in the order it is drawn in already
+    fresh_page( ).
+    mo_page->set_font( font = mo_font
+                       size = 10 ).
+    mo_page->text( x    = 10
+                   y    = 20
+                   val  = |{ lv_hebrew } 12 ab|
+                   bidi = abap_false ).
+    cl_abap_unit_assert=>assert_equals( exp = `BT /F1 10 Tf 10 780 Td <3F3F3F3F203132206162> Tj ET`
+                                        act = mo_page->content( ) ).
+    " a mark of the direction alone is nothing to draw
+    fresh_page( ).
+    mo_page->set_font( font = mo_font
+                       size = 10 ).
+    mo_page->text( x   = 10
+                   y   = 20
+                   val = zabaputil_cl_util_pdf_bidi=>mark( ) ).
+    cl_abap_unit_assert=>assert_initial( mo_page->content( ) ).
   ENDMETHOD.
 
 ENDCLASS.
