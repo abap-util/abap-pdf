@@ -186,10 +186,13 @@ CLASS zabaputil_cl_util_pdf_layout DEFINITION
     "! @parameter val   | the text
     "! @parameter align | L, C or R; J for justified - the last line of a
     "!                    paragraph stays at the left
+    "! @parameter tag   | in a tagged document: what its paragraphs are in
+    "!                    the structure - P, or H1 ... H6 for a heading
     METHODS text
       IMPORTING
         val           TYPE clike
         align         TYPE clike DEFAULT `L`
+        tag           TYPE clike DEFAULT `P`
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_layout.
 
@@ -341,10 +344,12 @@ CLASS zabaputil_cl_util_pdf_layout DEFINITION
     "! nested as they are opened; a `<` that opens none of them is a `<`
     "! @parameter val   | the text
     "! @parameter align | L, C, R or J
+    "! @parameter tag   | in a tagged document: P, or H1 ... H6 for a heading
     METHODS rich_text
       IMPORTING
         val           TYPE clike
         align         TYPE clike DEFAULT `L`
+        tag           TYPE clike DEFAULT `P`
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_layout.
 
@@ -459,6 +464,9 @@ CLASS zabaputil_cl_util_pdf_layout DEFINITION
     DATA mt_carry        TYPE string_table.
     " data rows written, for the zebra stripes
     DATA mv_data_rows    TYPE i.
+    " tagged: the rows a page break repeats - the header row, a carry-over
+    " - are no rows of the table, a screen reader does not read them again
+    DATA mv_repeated     TYPE abap_bool.
     DATA mv_before       TYPE f.
     DATA mv_after        TYPE f.
     DATA mv_keep_min     TYPE i VALUE 1.
@@ -551,7 +559,8 @@ CLASS zabaputil_cl_util_pdf_layout DEFINITION
         first     TYPE i
         last      TYPE i
         font      TYPE REF TO zabaputil_if_util_pdf_font
-        kind      TYPE c.
+        kind      TYPE c
+        elements  TYPE zabaputil_cl_util_pdf_page=>ty_t_element OPTIONAL.
 
     "! A text that is the value of a component of a row, as a string
     "! template writes it; empty for a structure, a table or a reference
@@ -583,7 +592,8 @@ CLASS zabaputil_cl_util_pdf_layout DEFINITION
       IMPORTING
         val    TYPE clike
         align  TYPE clike
-        markup TYPE abap_bool.
+        markup TYPE abap_bool
+        tag    TYPE clike.
 
     "! The line of a paragraph the next page starts with: 0 when the
     "! paragraph is not broken on this page, 1 when it starts on the next
@@ -890,7 +900,8 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
     result = me.
     flow_text( val    = val
                align  = align
-               markup = abap_false ).
+               markup = abap_false
+               tag    = tag ).
 
   ENDMETHOD.
 
@@ -974,7 +985,19 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
     DATA(lv_align) = to_upper( align ).
     DATA(lv_height) = line_height( ).
 
+    " tagged: a paragraph is an element of the structure, its lines the
+    " content of it - marked once on every page it reaches
+    DATA(lo_struct) = mo_pdf->structure( ).
+    DATA lv_element TYPE i.
+    DATA lo_marked  TYPE REF TO zabaputil_cl_util_pdf_page.
+
     LOOP AT lt_paragraph INTO DATA(lv_paragraph).
+
+      CLEAR lv_element.
+      CLEAR lo_marked.
+      IF lv_paragraph IS NOT INITIAL.
+        lv_element = lo_struct->add( tag ).
+      ENDIF.
 
       " the width of this page - a page break inside the text may change it
       page( ).
@@ -1005,6 +1028,13 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
           new_page( ).
         ENDIF.
         ensure( lv_height ).
+        IF lv_element > 0 AND lo_marked <> mo_page.
+          IF lo_marked IS BOUND.
+            lo_marked->tag_end( ).
+          ENDIF.
+          mo_page->tag_begin( id = lv_element ).
+          lo_marked = mo_page.
+        ENDIF.
         CASE lv_align.
           WHEN `R`.
             lv_x = mo_page->width( ) - mv_right.
@@ -1037,6 +1067,9 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
         ENDIF.
         mv_y = mv_y + lv_height.
       ENDLOOP.
+      IF lo_marked IS BOUND.
+        lo_marked->tag_end( ).
+      ENDIF.
 
       IF mv_after > 0.
         mv_y = mv_y + mv_after.
@@ -1379,6 +1412,8 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
     ms_options-border = to_upper( ms_options-border ).
     mv_data_rows = 0.
     CLEAR mt_carry.
+    " tagged: the rows that follow belong to a table of the structure
+    mo_pdf->structure( )->open( tag = `Table` ).
 
     CLEAR mo_header_font.
     IF lv_title = abap_true.
@@ -1407,6 +1442,7 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
       ENDIF.
     ENDLOOP.
 
+    mo_pdf->structure( )->close( ).
     CLEAR mt_column.
     CLEAR mo_header_font.
     CLEAR ms_options.
@@ -1499,6 +1535,7 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
       lo_sum_font = mo_font.
     ENDIF.
 
+    mv_repeated = abap_true.
     IF with_carry = abap_true.
       table_row( cells = carry_cells( COND #( WHEN ms_options-carry_text IS INITIAL
                                               THEN `Carried forward` ELSE ms_options-carry_text ) )
@@ -1515,6 +1552,7 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
                  font  = lo_sum_font
                  kind  = cs_kind-carry ).
     ENDIF.
+    mv_repeated = abap_false.
 
   ENDMETHOD.
 
@@ -1566,6 +1604,24 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
       INSERT ls_wrapped INTO TABLE lt_wrapped.
     ENDLOOP.
 
+    " tagged: a row of the table and its cells - the cells of the header
+    " row are the headers of their columns
+    DATA(lo_struct) = mo_pdf->structure( ).
+    DATA lt_element TYPE zabaputil_cl_util_pdf_page=>ty_t_element.
+    IF lo_struct->is_active( ) = abap_true AND mv_repeated = abap_false.
+      DATA(lv_row_element) = lo_struct->add( `TR` ).
+      DO lines( mt_column ) TIMES.
+        IF is_header = abap_true.
+          INSERT lo_struct->add( tag    = `TH`
+                                 parent = lv_row_element
+                                 scope  = `Column` ) INTO TABLE lt_element.
+        ELSE.
+          INSERT lo_struct->add( tag    = `TD`
+                                 parent = lv_row_element ) INTO TABLE lt_element.
+        ENDIF.
+      ENDDO.
+    ENDIF.
+
     " a data row leaves room for the carry-over below it
     DATA(lv_carry) = xsdbool( ms_options-carry = abap_true AND mt_carry IS NOT INITIAL
                               AND kind <> cs_kind-header AND kind <> cs_kind-carry ).
@@ -1588,11 +1644,12 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
       ENDIF.
       IF mv_y + lv_rest * lv_height + lv_pad * 2 <= lv_bottom + lc_tolerance OR is_header = abap_true
           OR kind = cs_kind-carry.
-        row_piece( cells = lt_wrapped
-                   first = lv_first
-                   last  = lv_lines
-                   font  = font
-                   kind  = kind ).
+        row_piece( cells    = lt_wrapped
+                   first    = lv_first
+                   last     = lv_lines
+                   font     = font
+                   kind     = kind
+                   elements = lt_element ).
         EXIT.
       ENDIF.
 
@@ -1619,11 +1676,12 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
       IF lv_fit < 1.
         lv_fit = 1.
       ENDIF.
-      row_piece( cells = lt_wrapped
-                 first = lv_first
-                 last  = lv_first + lv_fit - 1
-                 font  = font
-                 kind  = kind ).
+      row_piece( cells    = lt_wrapped
+                 first    = lv_first
+                 last     = lv_first + lv_fit - 1
+                 font     = font
+                 kind     = kind
+                 elements = lt_element ).
       lv_first = lv_first + lv_fit.
       table_page_break( lv_carry ).
     ENDDO.
@@ -1710,6 +1768,11 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
 
       lv_text_y = mv_y + lv_pad + baseline( font ).
       ASSIGN cells[ lv_index ] TO FIELD-SYMBOL(<wrapped>).
+      " tagged: the cell of the structure this is the content of
+      DATA(lv_element) = 0.
+      IF lv_index <= lines( elements ).
+        lv_element = elements[ lv_index ].
+      ENDIF.
       IF <wrapped>-barcode IS NOT INITIAL AND first = 1.
         barcode_box( EXPORTING column = <column>
                      IMPORTING width  = lv_bar_w
@@ -1744,6 +1807,12 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
           lv_bar_h = lv_bar_w - 2 * lv_quiet * lv_module.
         ENDIF.
         lv_bar_w = lv_cols * lv_module.
+        " a figure in its cell, with what it encodes as its text
+        IF lv_element > 0.
+          mo_page->tag_begin( id = mo_pdf->structure( )->add( tag    = `Figure`
+                                                              parent = lv_element
+                                                              alt    = |Barcode { <wrapped>-barcode }| ) ).
+        ENDIF.
         zabaputil_cl_util_pdf_barcode=>draw_symbol( page = mo_page
                                                type = lv_symbology
                                                val  = <wrapped>-barcode
@@ -1751,14 +1820,25 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
                                                y    = lv_bar_y
                                                w    = lv_bar_w
                                                h    = lv_bar_h ).
+        IF lv_element > 0.
+          mo_page->tag_end( ).
+        ENDIF.
       ENDIF.
+      DATA(lv_marked) = abap_false.
       LOOP AT <wrapped>-t_line INTO DATA(lv_line) FROM first TO last.
+        IF lv_element > 0 AND lv_marked = abap_false AND lv_line IS NOT INITIAL.
+          mo_page->tag_begin( id = lv_element ).
+          lv_marked = abap_true.
+        ENDIF.
         mo_page->text( x     = lv_text_x
                        y     = lv_text_y
                        val   = lv_line
                        align = lv_align ).
         lv_text_y = lv_text_y + lv_height.
       ENDLOOP.
+      IF lv_marked = abap_true.
+        mo_page->tag_end( ).
+      ENDIF.
 
       lv_x = lv_x + <column>-width.
       lv_width = lv_width + <column>-width.
@@ -2170,7 +2250,8 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
     result = me.
     flow_text( val    = val
                align  = align
-               markup = abap_true ).
+               markup = abap_true
+               tag    = tag ).
 
   ENDMETHOD.
 

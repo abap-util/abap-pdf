@@ -143,6 +143,16 @@ CLASS ltcl_form DEFINITION FINAL
     METHODS barcode_readable_gs1    FOR TESTING.
     METHODS barcode_ean13_readable  FOR TESTING.
     METHODS placeholders_of_a_text  FOR TESTING.
+    METHODS pdfua_needs             FOR TESTING.
+    METHODS pdfua_structure         FOR TESTING.
+    METHODS pdfua_absolute          FOR TESTING.
+    METHODS pdfua_figures           FOR TESTING.
+    METHODS pdfua_as_text           FOR TESTING.
+
+    "! A font with the glyphs of A and B, made for the tests of its class
+    METHODS font_format_4
+      RETURNING
+        VALUE(result) TYPE xstring.
 
     "! the table of the test data with as many rows as asked for
     METHODS items
@@ -1865,6 +1875,199 @@ CLASS ltcl_form IMPLEMENTATION.
                                         act = shown( pdf  = lo_pdf
                                                      page = 1
                                                      text = `Delivery note 80004711` ) ).
+  ENDMETHOD.
+
+  METHOD font_format_4.
+
+    DATA lv_hex TYPE string.
+
+    lv_hex = `00010000000A0080000300204F532F32652660B7000000AC00000060636D6170000C00740000010C0000002C676C79660A09` &&
+             `0940000001380000004468656164620C43A10000017C00000036686865610610028E000001B400000024686D747807080096` &&
+             `000001D80000000C6C6F636100110022000001E4000000086D61787000050005000001EC000000206E616D65062715D20000` &&
+             `020C0000006E706F7374FF9F00320000027C0000002000020258019000050000028A02BC0000008C028A02BC000001E00032` &&
+             `00FA00000000000000000000000000000001000000000000000000000000544553540040004100420320FF38005A032000C8` &&
+             `000000010000000001F402BC00000020000100000001000300010000000C00040020000000040002000000020042FFFF0000` &&
+             `0041FFFFFFC0000100000000000100320000022602BC00030000010101010032000001F40000000002BC0000FD4400010032` &&
+             `0000028A02BC00030000010101010032000002580000000002BC0000FD440001000000010000DD210C395F0F3CF5000B03E8` &&
+             `000000000000000000000000000000000032000002BC02BC000000080002000000000000000100000320FF38000003200032` &&
+             `003202BC00010000000000000000000000000000000301F400320258003202BC003200000000001100220001000000030004` &&
+             `0001000000000001000000000000000000000000000000000000000400360003000104090001000800000003000104090002` &&
+             `000E000800030001040900040012001600030001040900060010002800540065007300740052006500670075006C00610072` &&
+             `005400650073007400200046006F006E007400540065007300740046006F006E007400000003000000000000FF9C00320000` &&
+             `000000000000000000000000000000000000`.
+    result = lv_hex.
+
+  ENDMETHOD.
+
+  METHOD pdfua_needs.
+    " a title and a language, and the one font that is embedded
+    ms_form-pdfua = abap_true.
+    ms_form-fallback_font = font_format_4( ).
+    ms_form-language = `en`.
+    TRY.
+        zabaputil_cl_util_pdf_form=>build( ms_form ).
+        cl_abap_unit_assert=>fail( `no title` ).
+      CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
+    ENDTRY.
+    ms_form-title = `AB`.
+    CLEAR ms_form-language.
+    TRY.
+        zabaputil_cl_util_pdf_form=>build( ms_form ).
+        cl_abap_unit_assert=>fail( `no language` ).
+      CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
+    ENDTRY.
+    ms_form-language = `en`.
+    CLEAR ms_form-fallback_font.
+    TRY.
+        zabaputil_cl_util_pdf_form=>build( ms_form ).
+        cl_abap_unit_assert=>fail( `no font` ).
+      CATCH zabaputil_cx_util_pdf_error INTO DATA(lx_error).
+        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `PDF/UA: the form needs a fallback_font` ) ).
+    ENDTRY.
+    " a language alone is the language of the file
+    CLEAR ms_form-pdfua.
+    DATA(lv_file) = zabaputil_cl_util_pdf_form=>render( ms_form ).
+    DATA lv_hex TYPE string.
+    lv_hex = lv_file.
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Lang <656E>` ) ) ).
+    cl_abap_unit_assert=>assert_false( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/StructTreeRoot` ) ) ).
+  ENDMETHOD.
+
+  METHOD pdfua_structure.
+    " a heading where the text has a bookmark, paragraphs, and what stands
+    " at a fixed place before the flow; what is on every page is not read
+    ms_form-pdfua = abap_true.
+    ms_form-title = `AB`.
+    ms_form-language = `en`.
+    ms_form-fallback_font = font_format_4( ).
+    ms_form-footer = `B`.
+    ms_form-t_element = VALUE #( ( type     = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text     = `A`
+                                   bookmark = 2 )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `B` )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-line )
+                                 ( type  = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   fixed = abap_true
+                                   x     = 100
+                                   y     = 10
+                                   text  = `AB` )
+                                 ( type       = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   fixed      = abap_true
+                                   every_page = abap_true
+                                   x          = 100
+                                   y          = 280
+                                   text       = `BA` )
+                                 ( type  = zabaputil_cl_util_pdf_form=>cs_type-rect
+                                   fixed = abap_true
+                                   x     = 10
+                                   y     = 10
+                                   w     = 10
+                                   h     = 10 ) ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( ms_form ).
+    DATA(lo_struct) = lo_pdf->structure( ).
+    DATA(lt_tag) = VALUE string_table( ( `Document` ) ( `Div` ) ( `H2` ) ( `P` ) ( `P` ) ).
+    LOOP AT lt_tag INTO DATA(lv_tag).
+      cl_abap_unit_assert=>assert_equals( exp = lv_tag
+                                          act = lo_struct->tag( sy-tabix )
+                                          msg = |element { sy-tabix }| ).
+    ENDLOOP.
+    cl_abap_unit_assert=>assert_initial( lo_struct->tag( 6 ) ).
+    DATA(lv_content) = lo_pdf->page( 1 )->content( ).
+    cl_abap_unit_assert=>assert_equals( exp = 3
+                                        act = count( val = lv_content
+                                                     sub = ` BDC` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `/H2 << /MCID 0 >> BDC` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `/P << /MCID 2 >> BDC` ) ).
+
+    " the file: the fixed text is below the Div, which is read first
+    DATA lv_hex TYPE string.
+    lv_hex = lo_pdf->render( ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfuaid:part>1</pdfuaid:part>` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Type /StructElem /S /Div /P ` ) ) ).
+  ENDMETHOD.
+
+  METHOD pdfua_absolute.
+    " an absolute form is read from the top down; a text that grows over
+    " the page is one paragraph on both
+    ms_form-pdfua = abap_true.
+    ms_form-title = `AB`.
+    ms_form-language = `en`.
+    ms_form-fallback_font = font_format_4( ).
+    ms_form-absolute = abap_true.
+    DATA(lv_long) = ``.
+    DO 80 TIMES.
+      lv_long = |{ lv_long }AB\n|.
+    ENDDO.
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   x    = 20
+                                   y    = 40
+                                   w    = 100
+                                   h    = 10
+                                   text = lv_long )
+                                 ( type     = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   x        = 20
+                                   y        = 20
+                                   text     = `A`
+                                   bookmark = 1 ) ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( ms_form ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lo_pdf->page_count( ) ).
+    DATA(lo_struct) = lo_pdf->structure( ).
+    cl_abap_unit_assert=>assert_equals( exp = `H1` act = lo_struct->tag( 2 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `P` act = lo_struct->tag( 3 ) ).
+    cl_abap_unit_assert=>assert_initial( lo_struct->tag( 4 ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 1 )->content( ) CS `/P << /MCID 1 >> BDC` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 2 )->content( ) CS `/P << /MCID 0 >> BDC` ) ).
+  ENDMETHOD.
+
+  METHOD pdfua_figures.
+    " an image is a figure when the form says what it shows, a barcode
+    " always: it is read as what it encodes, or as the form says
+    ms_form-pdfua = abap_true.
+    ms_form-title = `AB`.
+    ms_form-language = `en`.
+    ms_form-fallback_font = font_format_4( ).
+    ms_form-t_element = VALUE #( ( type  = zabaputil_cl_util_pdf_form=>cs_type-image
+                                   image = image_rgb( )
+                                   alt   = `The logo` )
+                                 ( type  = zabaputil_cl_util_pdf_form=>cs_type-image
+                                   image = image_rgb( ) )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-barcode
+                                   text = `4711` )
+                                 ( type  = zabaputil_cl_util_pdf_form=>cs_type-barcode
+                                   fixed = abap_true
+                                   x     = 100
+                                   y     = 100
+                                   text  = `4711`
+                                   alt   = `Order number` ) ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( ms_form ).
+    DATA(lo_struct) = lo_pdf->structure( ).
+    " the Div of the fixed barcode, the image, the barcode of the flow, the fixed one
+    cl_abap_unit_assert=>assert_equals( exp = `Div` act = lo_struct->tag( 2 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `Figure` act = lo_struct->tag( 3 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `Figure` act = lo_struct->tag( 4 ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `Figure` act = lo_struct->tag( 5 ) ).
+    cl_abap_unit_assert=>assert_initial( lo_struct->tag( 6 ) ).
+    DATA lv_hex TYPE string.
+    lv_hex = lo_pdf->render( ).
+    LOOP AT VALUE string_table( ( `The logo` ) ( `Barcode 4711` ) ( `Order number` ) ) INTO DATA(lv_alt).
+      cl_abap_unit_assert=>assert_true(
+          act = xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( |/Alt <{ zabaputil_cl_util_pdf_writer=>hex_utf16( lv_alt ) }>| ) )
+          msg = lv_alt ).
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD pdfua_as_text.
+    " what makes a form tagged is in its text
+    ms_form-pdfua = abap_true.
+    ms_form-language = `de-DE`.
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-image
+                                   alt  = `Logo` ) ).
+    DATA(lv_text) = zabaputil_cl_util_pdf_form=>stringify( ms_form ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_text CS `<PDFUA>X</PDFUA><LANGUAGE>de-DE</LANGUAGE>` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_text CS `<ALT>Logo</ALT>` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = ms_form
+                                        act = zabaputil_cl_util_pdf_form=>parse( lv_text ) ).
   ENDMETHOD.
 
 ENDCLASS.

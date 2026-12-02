@@ -157,6 +157,33 @@ CLASS zabaputil_cl_util_pdf DEFINITION
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf.
 
+    "! Write the document as a tagged PDF that is PDF/UA-1, for a reader
+    "! who cannot see it: the pages say what is content and what is not,
+    "! and structure( ) says what the content is and in which order it is
+    "! read. zabaputil_cl_util_pdf_layout tags its texts and tables itself; what is
+    "! drawn on a page directly is content between tag_begin( ) and tag_end( )
+    "! of zabaputil_cl_util_pdf_page, and an artifact outside of them.
+    "! Before anything is drawn. render( ) raises without a title
+    "! (set_info) and a language (set_language), and for a standard font -
+    "! every font has to be embedded
+    METHODS set_pdfua
+      RETURNING
+        VALUE(result) TYPE REF TO zabaputil_cl_util_pdf.
+
+    "! The language of the document, for a screen reader and a search engine
+    "! @parameter val | `en`, `de-DE`, ... (BCP 47)
+    METHODS set_language
+      IMPORTING
+        val           TYPE clike
+      RETURNING
+        VALUE(result) TYPE REF TO zabaputil_cl_util_pdf.
+
+    "! The logical structure of the document - switched on by set_pdfua( ),
+    "! and doing nothing until then
+    METHODS structure
+      RETURNING
+        VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_struct.
+
     "! A description of the XMP metadata of a PDF/A file of its own - an
     "! rdf:Description element, as ZUGFeRD / Factur-X asks for
     METHODS add_xmp
@@ -270,6 +297,11 @@ CLASS zabaputil_cl_util_pdf DEFINITION
     DATA mv_permission TYPE i.
     DATA mt_import     TYPE STANDARD TABLE OF REF TO zabaputil_cl_util_pdf_reader WITH EMPTY KEY.
     DATA mt_xmp        TYPE string_table.
+    " the schemas of the PDF/A extension schema description, an rdf:li each
+    DATA mt_xmp_schema TYPE string_table.
+    DATA mo_struct     TYPE REF TO zabaputil_cl_util_pdf_struct.
+    DATA mv_pdfua      TYPE abap_bool.
+    DATA mv_language   TYPE string.
 
     "! The size of a page format in points
     CLASS-METHODS format_size
@@ -356,6 +388,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     result = NEW #( ).
     result->mv_compress = compress.
+    result->mo_struct = NEW #( ).
 
     DATA(lv_unit) = to_lower( unit ).
     CASE lv_unit.
@@ -453,7 +486,45 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     result = NEW #( width  = lv_width
                     height = lv_height
                     scale  = mv_scale ).
+    IF mv_pdfua = abap_true.
+      result->set_structure( mo_struct ).
+    ENDIF.
     INSERT result INTO TABLE mt_page.
+
+  ENDMETHOD.
+
+  METHOD set_pdfua.
+
+    result = me.
+    IF mv_pdfua = abap_true.
+      RETURN.
+    ENDIF.
+    " what is drawn already is neither content nor artifact
+    LOOP AT mt_page INTO DATA(lo_page).
+      IF lo_page->content( ) IS NOT INITIAL.
+        RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+          EXPORTING
+            val = `PDF/UA: set_pdfua( ) comes before anything is drawn on a page`.
+      ENDIF.
+    ENDLOOP.
+    mv_pdfua = abap_true.
+    mo_struct->activate( ).
+    LOOP AT mt_page INTO lo_page.
+      lo_page->set_structure( mo_struct ).
+    ENDLOOP.
+
+  ENDMETHOD.
+
+  METHOD set_language.
+
+    mv_language = condense( CONV string( val ) ).
+    result = me.
+
+  ENDMETHOD.
+
+  METHOD structure.
+
+    result = mo_struct.
 
   ENDMETHOD.
 
@@ -635,14 +706,12 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
           |<pdfaProperty:valueType>Text</pdfaProperty:valueType><pdfaProperty:category>external</pdfaProperty:category>| &&
           |<pdfaProperty:description>{ lv_description }</pdfaProperty:description></rdf:li>|.
     ENDLOOP.
-    add_xmp( |<rdf:Description rdf:about="" xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/" | &&
-             |xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#" xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#">| &&
-             |<pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType="Resource">| &&
-             |<pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema>| &&
-             |<pdfaSchema:namespaceURI>{ lv_fx }</pdfaSchema:namespaceURI>| &&
-             |<pdfaSchema:prefix>fx</pdfaSchema:prefix>| &&
-             |<pdfaSchema:property><rdf:Seq>{ lv_properties }</rdf:Seq></pdfaSchema:property>| &&
-             |</rdf:li></rdf:Bag></pdfaExtension:schemas></rdf:Description>| ).
+    INSERT |<rdf:li rdf:parseType="Resource">| &&
+           |<pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema>| &&
+           |<pdfaSchema:namespaceURI>{ lv_fx }</pdfaSchema:namespaceURI>| &&
+           |<pdfaSchema:prefix>fx</pdfaSchema:prefix>| &&
+           |<pdfaSchema:property><rdf:Seq>{ lv_properties }</rdf:Seq></pdfaSchema:property>| &&
+           |</rdf:li>| INTO TABLE mt_xmp_schema.
     result = me.
 
   ENDMETHOD.
@@ -707,13 +776,32 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       ENDCASE.
     ENDLOOP.
 
+    " what the file claims to be
+    DATA lv_id TYPE string.
+    DATA(lt_schema) = mt_xmp_schema.
+    IF mv_pdfa = abap_true.
+      lv_id = |<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">| &&
+              |<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>\n|.
+    ENDIF.
+    IF mv_pdfua = abap_true.
+      lv_id = |{ lv_id }<rdf:Description rdf:about="" xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/">| &&
+              |<pdfuaid:part>1</pdfuaid:part></rdf:Description>\n|.
+      INSERT |<rdf:li rdf:parseType="Resource">| &&
+             |<pdfaSchema:schema>PDF/UA Universal Accessibility Schema</pdfaSchema:schema>| &&
+             |<pdfaSchema:namespaceURI>http://www.aiim.org/pdfua/ns/id/</pdfaSchema:namespaceURI>| &&
+             |<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>| &&
+             |<pdfaSchema:property><rdf:Seq><rdf:li rdf:parseType="Resource"><pdfaProperty:name>part</pdfaProperty:name>| &&
+             |<pdfaProperty:valueType>Integer</pdfaProperty:valueType><pdfaProperty:category>internal</pdfaProperty:category>| &&
+             |<pdfaProperty:description>Indicates, which part of ISO 14289 standard is followed</pdfaProperty:description>| &&
+             |</rdf:li></rdf:Seq></pdfaSchema:property>| &&
+             |</rdf:li>| INTO TABLE lt_schema.
+    ENDIF.
+
     result = |<?xpacket begin="{ zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( `EFBBBF` ) ) }" | &&
              |id="W5M0MpCehiHzreSzNTczkc9d"?>\n| &&
              |<x:xmpmeta xmlns:x="adobe:ns:meta/">\n| &&
              |<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n| &&
-             |<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">| &&
-             |<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>\n| &&
-             |<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">| &&
+             |{ lv_id }<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">| &&
              |<dc:format>application/pdf</dc:format>{ lv_dc }</rdf:Description>\n| &&
              |<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/">| &&
              |<xmp:CreateDate>{ date }</xmp:CreateDate><xmp:ModifyDate>{ date }</xmp:ModifyDate>{ lv_xmp }</rdf:Description>\n| &&
@@ -722,6 +810,13 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     LOOP AT mt_xmp INTO DATA(lv_description).
       result = |{ result }{ lv_description }\n|.
     ENDLOOP.
+    " PDF/A: what is no property of its own schemas is described
+    IF mv_pdfa = abap_true AND lt_schema IS NOT INITIAL.
+      result = |{ result }<rdf:Description rdf:about="" xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/" | &&
+               |xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#" xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#">| &&
+               |<pdfaExtension:schemas><rdf:Bag>{ concat_lines_of( lt_schema ) }| &&
+               |</rdf:Bag></pdfaExtension:schemas></rdf:Description>\n|.
+    ENDIF.
     result = |{ result }</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end="w"?>|.
 
   ENDMETHOD.
@@ -1072,15 +1167,16 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       add_page( ).
     ENDIF.
 
-    " PDF/A embeds every font: a standard font is a reason to stop
-    IF mv_pdfa = abap_true.
+    " PDF/A and PDF/UA embed every font: a standard font is a reason to stop
+    IF mv_pdfa = abap_true OR mv_pdfua = abap_true.
+      DATA(lv_standard) = COND string( WHEN mv_pdfa = abap_true THEN `PDF/A` ELSE `PDF/UA` ).
       DATA lo_std TYPE REF TO zabaputil_cl_util_pdf_font_std.
       LOOP AT mt_font ASSIGNING FIELD-SYMBOL(<std>).
         TRY.
             lo_std ?= <std>-font.
             RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
               EXPORTING
-                val = |PDF/A: the standard font { lo_std->name( ) } is not embedded - use font_ttf( )|.
+                val = |{ lv_standard }: the standard font { lo_std->name( ) } is not embedded - use font_ttf( )|.
           CATCH cx_sy_move_cast_error ##NO_HANDLER.
         ENDTRY.
       ENDLOOP.
@@ -1089,7 +1185,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         IF lo_field_page->fields( ) IS NOT INITIAL.
           RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
             EXPORTING
-              val = `PDF/A: the fields of a form are written in Helvetica, which is not embedded`.
+              val = |{ lv_standard }: the fields of a form are written in Helvetica, which is not embedded|.
         ENDIF.
       ENDLOOP.
       " nor does it show the missing glyph
@@ -1097,8 +1193,21 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       IF lt_missing IS NOT INITIAL.
         RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
           EXPORTING
-            val = |PDF/A: the fonts have no glyph for { concat_lines_of( table = lt_missing
-                                                                         sep   = ` ` ) }|.
+            val = |{ lv_standard }: the fonts have no glyph for { concat_lines_of( table = lt_missing
+                                                                                   sep   = ` ` ) }|.
+      ENDIF.
+    ENDIF.
+    " PDF/UA: a viewer shows the title, a screen reader needs the language
+    IF mv_pdfua = abap_true.
+      IF NOT line_exists( mt_info[ key = `Title` ] ).
+        RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+          EXPORTING
+            val = `PDF/UA: the document needs a title - set_info( )`.
+      ENDIF.
+      IF mv_language IS INITIAL.
+        RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+          EXPORTING
+            val = `PDF/UA: the document needs a language - set_language( )`.
       ENDIF.
     ENDIF.
 
@@ -1179,6 +1288,11 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       ENDLOOP.
     ENDIF.
 
+    " tagged: the pages for the structure tree; the annotations are
+    " numbered behind the pages in its parent tree
+    DATA lt_struct_page TYPE zabaputil_cl_util_pdf_struct=>ty_t_page.
+    DATA(lv_struct_key) = lines( mt_page ).
+
     LOOP AT mt_page INTO DATA(lo_page).
       DATA(lv_page_index) = sy-tabix.
 
@@ -1186,15 +1300,30 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
           zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( lo_page->content( ) ) ).
 
       CLEAR lv_annots.
+      DATA(lt_link_element) = lo_page->annotation_elements( ).
       LOOP AT lo_page->annotations( ) INTO DATA(lv_annotation).
+        DATA(lv_annotation_index) = sy-tabix.
         " PDF/A: an annotation is printed
         IF mv_pdfa = abap_true.
           lv_annotation = replace( val  = lv_annotation
                                    sub  = `/Subtype /Link `
                                    with = `/Subtype /Link /F 4 ` ).
         ENDIF.
+        " tagged: the annotation names its place in the parent tree
+        IF lv_annotation_index <= lines( lt_link_element ).
+          lv_annotation = replace( val  = lv_annotation
+                                   sub  = `/Subtype /Link `
+                                   with = |/Subtype /Link /StructParent { lv_struct_key } | ).
+        ENDIF.
         lv_id = lo_writer->add_object( lv_annotation ).
         lv_annots = lv_annots && | { lv_id } 0 R|.
+        IF lv_annotation_index <= lines( lt_link_element ).
+          mo_struct->annotation( id     = lt_link_element[ lv_annotation_index ]
+                                 page   = lo_page
+                                 object = lv_id
+                                 key    = lv_struct_key ).
+          lv_struct_key = lv_struct_key + 1.
+        ENDIF.
       ENDLOOP.
       " the fields of a fillable form: widgets with their appearance
       write_fields( EXPORTING writer  = lo_writer
@@ -1207,15 +1336,35 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         IF ls_goto-page < 1 OR ls_goto-page > lines( mt_page ).
           CONTINUE.
         ENDIF.
+        DATA(lv_goto_tagged) = ``.
+        IF ls_goto-element > 0.
+          lv_goto_tagged = | /StructParent { lv_struct_key } /Contents <{
+                           zabaputil_cl_util_pdf_writer=>hex_utf16( |Page { ls_goto-page }| ) }>|.
+        ENDIF.
         lv_id = lo_writer->add_object( |<< /Type /Annot /Subtype /Link{ COND #( WHEN mv_pdfa = abap_true THEN ` /F 4` ) } | &&
-                                       |/Rect [{ ls_goto-rect }] /Border [0 0 0] | &&
+                                       |/Rect [{ ls_goto-rect }] /Border [0 0 0]{ lv_goto_tagged } | &&
                                        |/Dest { destination( page      = ls_goto-page
                                                              y         = ls_goto-y
                                                              t_page_id = lt_page_id ) } >>| ).
         lv_annots = lv_annots && | { lv_id } 0 R|.
+        IF ls_goto-element > 0.
+          mo_struct->annotation( id     = ls_goto-element
+                                 page   = lo_page
+                                 object = lv_id
+                                 key    = lv_struct_key ).
+          lv_struct_key = lv_struct_key + 1.
+        ENDIF.
       ENDLOOP.
       IF lv_annots IS NOT INITIAL.
         lv_annots = | /Annots [{ lv_annots } ]|.
+        " tagged: the tabulator follows the structure
+        IF mv_pdfua = abap_true.
+          lv_annots = |{ lv_annots } /Tabs /S|.
+        ENDIF.
+      ENDIF.
+      " tagged: the place of the page in the parent tree
+      IF mv_pdfua = abap_true.
+        lv_annots = |{ lv_annots } /StructParents { lv_page_index - 1 }|.
       ENDIF.
 
       DATA(lv_page_object) = |<< /Type /Page /Parent { lv_pages } 0 R | &&
@@ -1230,6 +1379,8 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         lv_id = lo_writer->add_object( lv_page_object ).
       ENDIF.
       lv_kids = lv_kids && | { lv_id } 0 R|.
+      INSERT VALUE #( page = lo_page
+                      id   = lv_id ) INTO TABLE lt_struct_page.
 
     ENDLOOP.
     lo_writer->set_object( id  = lv_pages
@@ -1247,11 +1398,23 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                          |/DA (/Helv 0 Tf 0 g) /DR << /Font <<{ lv_field_fonts } >> >> >>|.
     ENDIF.
 
-    " PDF/A: the metadata, the colours of the device as sRGB, the time
+    IF mv_language IS NOT INITIAL.
+      lv_catalog_extra = |{ lv_catalog_extra } /Lang <{ zabaputil_cl_util_pdf_writer=>hex( mv_language ) }>|.
+    ENDIF.
+    " tagged: the structure tree, and the title where a viewer shows the file name
+    DATA(lv_struct) = mo_struct->write( writer = lo_writer
+                                        t_page = lt_struct_page ).
+    IF lv_struct > 0.
+      lv_catalog_extra = |{ lv_catalog_extra } /MarkInfo << /Marked true >> /StructTreeRoot { lv_struct } 0 R | &&
+                         |/ViewerPreferences << /DisplayDocTitle true >>|.
+    ENDIF.
+
+    " PDF/A and PDF/UA: the metadata and the time; PDF/A: the colours of
+    " the device as sRGB
     DATA lv_date     TYPE string.
     DATA lv_pdf_date TYPE string.
     DATA lv_file_id  TYPE string.
-    IF mv_pdfa = abap_true.
+    IF mv_pdfa = abap_true OR mv_pdfua = abap_true.
       DATA(lv_stamp) = |{ zabaputil_cl_util_pdf_context=>time_get_timestamp( ) }|.
       lv_date = |{ lv_stamp(4) }-{ lv_stamp+4(2) }-{ lv_stamp+6(2) }T{ lv_stamp+8(2) }:{ lv_stamp+10(2) }:{ lv_stamp+12(2) }+00:00|.
       lv_pdf_date = |D:{ lv_stamp(14) }+00'00'|.
@@ -1259,12 +1422,15 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
           dict     = `/Type /Metadata /Subtype /XML`
           content  = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( xmp( lv_date ) )
           compress = abap_false ).
-      DATA(lv_profile) = lo_writer->add_stream( dict    = `/N 3`
-                                                content = srgb_profile( ) ).
-      DATA(lv_intent) = lo_writer->add_object(
-          |<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) | &&
-          |/Info (sRGB IEC61966-2.1) /DestOutputProfile { lv_profile } 0 R >>| ).
-      lv_catalog_extra = |{ lv_catalog_extra } /Metadata { lv_metadata } 0 R /OutputIntents [{ lv_intent } 0 R]|.
+      lv_catalog_extra = |{ lv_catalog_extra } /Metadata { lv_metadata } 0 R|.
+      IF mv_pdfa = abap_true.
+        DATA(lv_profile) = lo_writer->add_stream( dict    = `/N 3`
+                                                  content = srgb_profile( ) ).
+        DATA(lv_intent) = lo_writer->add_object(
+            |<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) | &&
+            |/Info (sRGB IEC61966-2.1) /DestOutputProfile { lv_profile } 0 R >>| ).
+        lv_catalog_extra = |{ lv_catalog_extra } /OutputIntents [{ lv_intent } 0 R]|.
+      ENDIF.
       lv_file_id = substring( val = to_upper( zabaputil_cl_util_pdf_context=>hash_calculate(
                                                   |{ lv_stamp }{ lines( mt_page ) }{ lines( mt_font ) }{ lv_kids }| ) )
                               len = 32 ).
@@ -1288,7 +1454,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                                   version = `1.6`
                                   id      = lv_crypt_file_id
                                   encrypt = lv_crypt_id ).
-    ELSEIF mv_pdfa = abap_true.
+    ELSEIF mv_pdfa = abap_true OR mv_pdfua = abap_true.
       result = lo_writer->render( root    = lv_catalog
                                   info    = lv_info_id
                                   version = `1.7`

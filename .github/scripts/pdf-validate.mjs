@@ -10,6 +10,8 @@
  *   pdfa-3b.pdf      a form as PDF/A-3b: texts in an embedded TrueType font,
  *                    a GS1-128 barcode, a table with a Code 128 and a QR
  *                    column, a line, a rectangle, a bookmark
+ *   pdfua-1.pdf      the same form tagged, as PDF/UA-1 - its structure tree
+ *                    is what `pdfinfo -struct-text` (poppler) prints
  *   factur-x.pdf     the same with a Factur-X invoice attached (MINIMUM)
  *   factur-x.xml     the invoice XML that is attached
  *
@@ -76,12 +78,23 @@ const text = '<form version="1">' +
   '</T_ELEMENT></form>';
 const parsed = await form.parse({ val: str(text) });
 
+// the same form tagged, as PDF/UA-1: a heading, paragraphs, a table with
+// header cells, figures with what they show - and a text at a fixed place,
+// which is read before the flow
+const tagged = await form.parse({
+  val: str(text
+    .replace('<PDFA>X</PDFA>', '<PDFUA>X</PDFUA><LANGUAGE>en</LANGUAGE>')
+    .replace('</T_ELEMENT>', element({ TYPE: 'TEXT', FIXED: 'X', X: '120', Y: '8', TEXT: 'ACME Corporation', SIZE: '9' }) + '</T_ELEMENT>')),
+});
+
 // the data: the demo data class with its sample values - three rows, the
 // material of each as Code 128
 const data = await form.data_sample({ val: str('ZABAPUTIL_CL_UTIL_PDF_DEMO') });
 const pdf = await form.build({ val: parsed, data });
 fs.mkdirSync(folder, { recursive: true });
 fs.writeFileSync(path.join(folder, 'pdfa-3b.pdf'), bytes(await pdf.get().render()));
+const accessible = await form.build({ val: tagged, data });
+fs.writeFileSync(path.join(folder, 'pdfua-1.pdf'), bytes(await accessible.get().render()));
 
 // Factur-X MINIMUM: the smallest invoice the profile allows
 const invoice = `<?xml version="1.0" encoding="UTF-8"?>
@@ -135,6 +148,6 @@ const einvoice = await form.build({ val: parsed, data });
 await einvoice.get().attach_invoice({ xml: xstr(Buffer.from(invoice, 'utf8')), level: str('MINIMUM') });
 fs.writeFileSync(path.join(folder, 'factur-x.pdf'), bytes(await einvoice.get().render()));
 
-for (const name of ['pdfa-3b.pdf', 'factur-x.pdf']) {
+for (const name of ['pdfa-3b.pdf', 'pdfua-1.pdf', 'factur-x.pdf']) {
   console.log(`pdf-validate: ${name} ${fs.statSync(path.join(folder, name)).size} bytes`);
 }

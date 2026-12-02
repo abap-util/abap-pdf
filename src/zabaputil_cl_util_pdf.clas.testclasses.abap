@@ -27,6 +27,11 @@ CLASS ltcl_pdf DEFINITION FINAL
     METHODS attachments             FOR TESTING.
     METHODS invoice                 FOR TESTING.
     METHODS form_fields             FOR TESTING.
+    METHODS language_in_catalog     FOR TESTING.
+    METHODS pdfua_tagged_file       FOR TESTING.
+    METHODS pdfua_links             FOR TESTING.
+    METHODS pdfua_needs             FOR TESTING.
+    METHODS pdfua_with_pdfa         FOR TESTING.
 
     " a font and an image made for the tests of their classes
     METHODS font_format_4
@@ -591,6 +596,187 @@ CLASS ltcl_pdf IMPLEMENTATION.
     cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_box ) ).
     " the widgets are the annotations of the page
     cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Annots [ 7 0 R 10 0 R ]` ) ) ).
+  ENDMETHOD.
+
+  METHOD language_in_catalog.
+    " a language alone tags nothing
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->set_language( ` de-DE ` ).
+    DATA(lv_file) = lo_pdf->render( ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = |/Lang <{ zabaputil_cl_util_pdf_writer=>hex( `de-DE` ) }> >>| ) ).
+    cl_abap_unit_assert=>assert_false( has( file = lv_file
+                                            text = `/StructTreeRoot` ) ).
+    cl_abap_unit_assert=>assert_false( lo_pdf->structure( )->is_active( ) ).
+  ENDMETHOD.
+
+  METHOD pdfua_tagged_file.
+    " a heading, a frame nobody reads, a paragraph on the second page
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
+    DATA(lo_font) = lo_pdf->font_ttf( font_format_4( ) ).
+    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_page->set_font( lo_font ).
+    lo_page->tag_begin( tag = `H1` )->text( x   = 10
+                                            y   = 20
+                                            val = `A` )->tag_end( ).
+    lo_page->rect( x = 5
+                   y = 5
+                   w = 100
+                   h = 30 ).
+    lo_page = lo_pdf->add_page( ).
+    lo_page->set_font( lo_font ).
+    lo_page->tag_begin( tag = `P` )->text( x   = 10
+                                           y   = 20
+                                           val = `B` )->tag_end( ).
+    DATA(lv_file) = lo_pdf->render( ).
+    check_xref( lv_file ).
+
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `%PDF-1.7` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = |/Lang <{ zabaputil_cl_util_pdf_writer=>hex( `en` ) }> /MarkInfo << /Marked true >> /StructTreeRoot | ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/ViewerPreferences << /DisplayDocTitle true >> /Metadata ` ) ).
+    " the pages: their place in the parent tree, their marks
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = ` /StructParents 0 >>` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = ` /StructParents 1 >>` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = |/H1 << /MCID 0 >> BDC\nBT | ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = |EMC\n/Artifact BMC\n5 806.89 100 30 re S\nEMC| ) ).
+    " the tree: both below the Document
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/Type /StructElem /S /H1 /P ` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/Type /StructElem /S /P /P ` ) ).
+    " what it claims to be, and no more: no output intent, no PDF/A
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `<pdfuaid:part>1</pdfuaid:part>` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `<dc:title><rdf:Alt><rdf:li xml:lang="x-default">AB</rdf:li>` ) ).
+    cl_abap_unit_assert=>assert_false( has( file = lv_file
+                                            text = `pdfaid` ) ).
+    cl_abap_unit_assert=>assert_false( has( file = lv_file
+                                            text = `pdfaExtension` ) ).
+    cl_abap_unit_assert=>assert_false( has( file = lv_file
+                                            text = `/OutputIntents` ) ).
+  ENDMETHOD.
+
+  METHOD pdfua_links.
+    " a link is in the structure: the annotation names its key, the key
+    " leads to the Link, the Link refers to the annotation - and the
+    " tabulator follows the structure
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
+    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_page->link( x   = 0
+                   y   = 0
+                   w   = 10
+                   h   = 10
+                   url = `https://example.org` ).
+    lo_page->link_page( x    = 0
+                        y    = 20
+                        w    = 10
+                        h    = 10
+                        page = 2 ).
+    lo_pdf->add_page( ).
+    DATA(lv_file) = lo_pdf->render( ).
+    check_xref( lv_file ).
+    " two pages: the keys of the annotations are 2 and 3
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/Subtype /Link /StructParent 2 /Rect [` ) ).
+    cl_abap_unit_assert=>assert_true( has(
+        file = lv_file
+        text = |/Border [0 0 0] /StructParent 3 /Contents <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Page 2` ) }> /Dest| ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = ` ] /Tabs /S /StructParents 0 >>` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/S /Link /P ` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/K [ << /Type /OBJR /Obj ` ) ).
+    cl_abap_unit_assert=>assert_true( has( file = lv_file
+                                           text = `/ParentTreeNextKey 4 >>` ) ).
+  ENDMETHOD.
+
+  METHOD pdfua_needs.
+    " a title, a language, embedded fonts - and to be asked for first
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    lo_pdf->set_pdfua( )->set_language( `en` ).
+    TRY.
+        lo_pdf->render( ).
+        cl_abap_unit_assert=>fail( `no title` ).
+      CATCH zabaputil_cx_util_pdf_error INTO DATA(lx_error).
+        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `title` ) ).
+    ENDTRY.
+
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_pdf->set_pdfua( )->set_info( title = `AB` ).
+    TRY.
+        lo_pdf->render( ).
+        cl_abap_unit_assert=>fail( `no language` ).
+      CATCH zabaputil_cx_util_pdf_error INTO lx_error.
+        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `language` ) ).
+    ENDTRY.
+
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_pdf->set_pdfua( )->set_info( title = `AB` )->set_language( `en` ).
+    lo_pdf->font( `Helvetica` ).
+    TRY.
+        lo_pdf->render( ).
+        cl_abap_unit_assert=>fail( `a standard font` ).
+      CATCH zabaputil_cx_util_pdf_error INTO lx_error.
+        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `PDF/UA: the standard font Helvetica` ) ).
+    ENDTRY.
+
+    " what is drawn already is neither content nor artifact
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_pdf->add_page( )->line( x1 = 0
+                               y1 = 0
+                               x2 = 10
+                               y2 = 10 ).
+    TRY.
+        lo_pdf->set_pdfua( ).
+        cl_abap_unit_assert=>fail( `after drawing` ).
+      CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
+    ENDTRY.
+    " an empty page is none; asked twice it is the same document
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_pdf->add_page( ).
+    lo_pdf->set_pdfua( )->set_pdfua( ).
+    lo_pdf->page( 1 )->line( x1 = 0
+                             y1 = 0
+                             x2 = 10
+                             y2 = 10 ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 1 )->content( ) CS `/Artifact BMC` ) ).
+  ENDMETHOD.
+
+  METHOD pdfua_with_pdfa.
+    " both, and an invoice: PDF/A wants the properties of the other two
+    " described - in one description, a schema each
+    DATA lv_hex TYPE string.
+    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
+    lo_pdf->add_page( ).
+    lo_pdf->attach_invoice( zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `<rsm:CrossIndustryInvoice/>` ) ).
+    lv_hex = lo_pdf->render( ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
+        `<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfuaid:part>1</pdfuaid:part>` ) ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_hex
+                                                     sub = zabaputil_cl_util_pdf_writer=>hex( `<pdfaExtension:schemas>` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>fx</pdfaSchema:prefix>` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/OutputIntents [` ) ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/StructTreeRoot ` ) ) ).
+    " rendered again, the schema of PDF/UA is there once
+    lv_hex = lo_pdf->render( ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = count( val = lv_hex
+                                                     sub = zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>` ) ) ).
   ENDMETHOD.
 
 ENDCLASS.

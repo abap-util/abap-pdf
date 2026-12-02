@@ -169,6 +169,10 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         "! taken out for a while and the form still has. In the flow what
         "! follows moves up, in an absolute form its space stays empty
         hidden     TYPE abap_bool,
+        "! in a tagged form (pdfua): what an image shows, for a reader that
+        "! cannot see it - an image without it is decoration, and not read;
+        "! of a barcode what is read instead of `Barcode` and its content
+        alt        TYPE string,
       END OF ty_s_element.
     TYPES ty_t_element TYPE STANDARD TABLE OF ty_s_element WITH EMPTY KEY.
 
@@ -240,6 +244,15 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         "! write PDF/A-3b, for archiving: every text in the fallback font, as
         "! PDF/A embeds every font - the standard fonts are not
         pdfa          TYPE abap_bool,
+        "! a tagged PDF that is PDF/UA-1, for a reader who cannot see it: the
+        "! texts are paragraphs - headings where they have a bookmark -, the
+        "! tables are tables, an image with alt is a figure; what is on every
+        "! page, lines and frames are not read. Needs a title, a language
+        "! and, as pdfa does, the fallback_font as the one font
+        pdfua         TYPE abap_bool,
+        "! the language of the texts of the form, `en` or `de-DE` - what a
+        "! screen reader reads them in
+        language      TYPE string,
         t_element     TYPE ty_t_element,
       END OF ty_s_form.
 
@@ -826,6 +839,22 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
       RETURNING
         VALUE(result) TYPE f.
 
+    "! What a text is in the structure of a tagged form: a heading of the
+    "! level of its bookmark, a paragraph without one
+    CLASS-METHODS element_tag
+      IMPORTING
+        element       TYPE ty_s_element
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! What a barcode is read as in a tagged form
+    CLASS-METHODS barcode_alt
+      IMPORTING
+        element       TYPE ty_s_element
+        text          TYPE string
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! Lines of a text, the first one with its top at y
     CLASS-METHODS text_draw
       IMPORTING
@@ -911,14 +940,28 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
     IF val-title IS NOT INITIAL.
       result->set_info( title = val-title ).
     ENDIF.
+    IF val-language IS NOT INITIAL.
+      result->set_language( val-language ).
+    ENDIF.
     CLEAR go_pdfa_font.
-    IF val-pdfa = abap_true.
+    IF val-pdfua = abap_true.
+      IF val-title IS INITIAL OR val-language IS INITIAL.
+        RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
+          EXPORTING
+            val = `PDF/UA: the form needs a title and a language`.
+      ENDIF.
+      result->set_pdfua( ).
+    ENDIF.
+    IF val-pdfa = abap_true OR val-pdfua = abap_true.
       IF val-fallback_font IS INITIAL.
         RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
           EXPORTING
-            val = `PDF/A: the form needs a fallback_font - the standard fonts are not embedded`.
+            val = |{ COND string( WHEN val-pdfa = abap_true THEN `PDF/A` ELSE `PDF/UA` )
+                   }: the form needs a fallback_font - the standard fonts are not embedded|.
       ENDIF.
-      result->set_pdfa( ).
+      IF val-pdfa = abap_true.
+        result->set_pdfa( ).
+      ENDIF.
       go_pdfa_font = result->font_ttf( val-fallback_font ).
     ELSEIF val-fallback_font IS NOT INITIAL.
       result->set_fallback_font( result->font_ttf( val-fallback_font ) ).
@@ -937,6 +980,19 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
     ENDIF.
     IF val-keep_lines > 1.
       lo_layout->set_keep_lines( min = val-keep_lines ).
+    ENDIF.
+
+    " tagged: what stands at a fixed place - the address, the block beside
+    " it - is drawn after the flow and read before it; of an absolute form
+    " everything is read from the top down
+    DATA(lo_struct) = result->structure( ).
+    DATA(lv_fixed) = 0.
+    IF val-absolute = abap_false AND lo_struct->is_active( ) = abap_true.
+      LOOP AT val-t_element TRANSPORTING NO FIELDS
+           WHERE fixed = abap_true AND every_page = abap_false AND block IS INITIAL.
+        lv_fixed = lo_struct->add( `Div` ).
+        EXIT.
+      ENDLOOP.
     ENDIF.
 
     IF val-absolute = abap_true.
@@ -1062,6 +1118,9 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
         CONTINUE.
       ENDIF.
       lv_number = 1.
+      IF lv_fixed > 0.
+        lo_struct->open( id = lv_fixed ).
+      ENDIF.
       WHILE lv_number <= result->page_count( ).
         fixed_element( pdf       = result
                        layout    = lo_layout
@@ -1074,6 +1133,9 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
         ENDIF.
         lv_number = lv_number + 1.
       ENDWHILE.
+      IF lv_fixed > 0.
+        lo_struct->close( ).
+      ENDIF.
     ENDLOOP.
 
   ENDMETHOD.
@@ -2819,10 +2881,12 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
         ENDIF.
         IF element-markup = abap_true.
           layout->rich_text( val   = lv_text
-                             align = element-align ).
+                             align = element-align
+                             tag   = element_tag( element ) ).
         ELSE.
           layout->text( val   = lv_text
-                        align = element-align ).
+                        align = element-align
+                        tag   = element_tag( element ) ).
         ENDIF.
 
       WHEN cs_type-table.
@@ -2848,12 +2912,16 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
           lv_text = resolve( val  = lv_text
                              data = data ).
         ENDIF.
+        layout->page( )->tag_begin( tag = `Figure`
+                                    alt = barcode_alt( element = element
+                                                       text    = lv_text ) ).
         lv_height = draw_barcode( pdf     = pdf
                                   page    = layout->page( )
                                   element = element
                                   text    = lv_text
                                   x       = left
                                   y       = layout->y( ) ).
+        layout->page( )->tag_end( ).
         layout->set_y( layout->y( ) + lv_height ).
 
       WHEN cs_type-image.
@@ -2873,11 +2941,19 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
         ELSEIF lv_height <= 0.
           lv_height = lo_image->height( ) / pdf->scale( ).
         ENDIF.
+        " tagged: a figure when the form says what it shows
+        IF element-alt IS NOT INITIAL.
+          lo_page->tag_begin( tag = `Figure`
+                              alt = element-alt ).
+        ENDIF.
         lo_page->image( image = lo_image
                         x     = left
                         y     = layout->y( )
                         w     = element-w
                         h     = element-h ).
+        IF element-alt IS NOT INITIAL.
+          lo_page->tag_end( ).
+        ENDIF.
         layout->set_y( layout->y( ) + lv_height ).
 
     ENDCASE.
@@ -2958,6 +3034,8 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
     DATA lv_text  TYPE string.
     DATA lv_width TYPE f.
 
+    DATA(lv_tagged) = xsdbool( element-every_page = abap_false ).
+
     " turned or see-through: in a graphics state of its own
     DATA(lv_state) = xsdbool( element-angle <> 0 OR ( element-opacity > 0 AND element-opacity < 1 ) ).
     IF lv_state = abap_true.
@@ -2990,11 +3068,18 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
                              y     = element-y
                              level = element-bookmark ).
         ENDIF.
+        " tagged: what is on every page is read on none
+        IF lv_tagged = abap_true AND lv_text IS NOT INITIAL.
+          page->tag_begin( tag = element_tag( element ) ).
+        ENDIF.
         fixed_text( pdf     = pdf
                     layout  = layout
                     page    = page
                     element = element
                     text    = lv_text ).
+        IF lv_tagged = abap_true AND lv_text IS NOT INITIAL.
+          page->tag_end( ).
+        ENDIF.
 
       WHEN cs_type-line OR cs_type-rect.
         lv_width = element-size.
@@ -3031,12 +3116,20 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
           lv_text = resolve( val  = lv_text
                              data = data ).
         ENDIF.
+        IF lv_tagged = abap_true.
+          page->tag_begin( tag = `Figure`
+                           alt = barcode_alt( element = element
+                                              text    = lv_text ) ).
+        ENDIF.
         draw_barcode( pdf     = pdf
                       page    = page
                       element = element
                       text    = lv_text
                       x       = element-x
                       y       = element-y ).
+        IF lv_tagged = abap_true.
+          page->tag_end( ).
+        ENDIF.
 
       WHEN cs_type-image.
         DATA(lo_image) = element_image( pdf       = pdf
@@ -3044,11 +3137,18 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
                                         data      = data
                                         with_data = with_data ).
         IF lo_image IS BOUND.
+          IF lv_tagged = abap_true AND element-alt IS NOT INITIAL.
+            page->tag_begin( tag = `Figure`
+                             alt = element-alt ).
+          ENDIF.
           page->image( image = lo_image
                        x     = element-x
                        y     = element-y
                        w     = element-w
                        h     = element-h ).
+          IF lv_tagged = abap_true AND element-alt IS NOT INITIAL.
+            page->tag_end( ).
+          ENDIF.
         ENDIF.
 
     ENDCASE.
@@ -3328,17 +3428,21 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
     end_page = page.
     lv_top = element-y.
     lv_y = lv_top.
+    " tagged: one paragraph, whatever pages it reaches
+    DATA(lv_tag) = pdf->structure( )->add( element_tag( element ) ).
 
     LOOP AT lines INTO DATA(lv_line).
       " a line that does not fit above the bottom margin starts the next
       " page - unless it is the first one of the page
       IF lv_y + lv_line_height > lv_bottom AND lt_chunk IS NOT INITIAL.
+        pdf->page( end_page )->tag_begin( id = lv_tag ).
         text_draw( pdf     = pdf
                    layout  = layout
                    page    = pdf->page( end_page )
                    element = element
                    lines   = lt_chunk
                    y       = lv_top ).
+        pdf->page( end_page )->tag_end( ).
         CLEAR lt_chunk.
         IF end_page >= pdf->page_count( ).
           layout->page_break( ).
@@ -3351,13 +3455,35 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
       lv_y = lv_y + lv_line_height.
     ENDLOOP.
 
+    pdf->page( end_page )->tag_begin( id = lv_tag ).
     text_draw( pdf     = pdf
                layout  = layout
                page    = pdf->page( end_page )
                element = element
                lines   = lt_chunk
                y       = lv_top ).
+    pdf->page( end_page )->tag_end( ).
     end_y = lv_y.
+
+  ENDMETHOD.
+
+  METHOD element_tag.
+
+    result = `P`.
+    IF element-bookmark > 6.
+      result = `H6`.
+    ELSEIF element-bookmark > 0.
+      result = |H{ element-bookmark }|.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD barcode_alt.
+
+    result = element-alt.
+    IF result IS INITIAL.
+      result = |Barcode { text }|.
+    ENDIF.
 
   ENDMETHOD.
 
