@@ -14,7 +14,11 @@ CLASS ltcl_layout DEFINITION FINAL
     DATA mo_layout TYPE REF TO zabaputil_cl_util_pdf_layout.
     DATA mo_font   TYPE REF TO zabaputil_if_util_pdf_font.
 
+    METHODS markup_escaped_bracket  FOR TESTING.
+    METHODS table_right_to_left     FOR TESTING.
+    METHODS indent_moves_the_margin FOR TESTING.
     METHODS right_to_left_lines     FOR TESTING.
+    METHODS right_to_left_markup    FOR TESTING.
     METHODS right_to_left_justified FOR TESTING.
     METHODS tagged_paragraphs       FOR TESTING.
     METHODS tagged_over_pages       FOR TESTING.
@@ -1103,6 +1107,88 @@ CLASS ltcl_layout IMPLEMENTATION.
     " the last line: 44 characters that end at 545.28
     cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 281.28 770.78 Td { mo_font->encode( |{ lv_word } end| ) } Tj ET|
                                         act = lt_show[ 3 ] ).
+  ENDMETHOD.
+
+  METHOD markup_escaped_bracket.
+    " <lt> is a < of the text: what follows it is no tag. A line the
+    " layout hands back writes it so where it would be one
+    cl_abap_unit_assert=>assert_equals(
+        exp = VALUE string_table( ( `<lt>b> is <b>bold</b>` ) )
+        act = mo_layout->wrap_markup( val   = `<lt>b> is <b>bold</b>`
+                                      width = 500 ) ).
+    mo_layout->rich_text( `<lt>b> is <b>bold</b>` ).
+    DATA(lv_content) = mo_pdf->page( 1 )->content( ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |BT /F1 10 Tf 50 783.28 Td { mo_font->encode( `<b> is ` ) } Tj ET| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |BT /F2 10 Tf 92 783.28 Td { mo_font->encode( `bold` ) } Tj ET| ) ).
+  ENDMETHOD.
+
+  METHOD table_right_to_left.
+    " the first column ends at the right margin, the second one stands
+    " left of it; a column without an alignment ends at its right edge
+    DATA(lt_row) = VALUE ty_t_row( ( name = `Nut` qty = 7 ) ).
+    mo_layout->table( columns = VALUE #( ( name = `NAME` title = `Name` width = 100 )
+                                         ( name = `QTY`  title = `Qty`  width = 0   align = `L` ) )
+                      rows    = lt_row
+                      options = VALUE #( rtl = abap_true ) ).
+    DATA(lv_content) = mo_pdf->page( 1 )->content( ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |0.91 0.91 0.91 rg\n445.28 773.39 100 18.5 re B| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `50 773.39 395.28 18.5 re B` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `445.28 754.89 100 18.5 re S` ) ).
+    " `Nut` is 18 wide and ends three points before the line at 545.28
+    cl_abap_unit_assert=>assert_true(
+        xsdbool( lv_content CS `q 0 0 0 rg BT /F1 10 Tf 524.28 761.78 Td <4E7574> Tj ET Q` ) ).
+    cl_abap_unit_assert=>assert_true(
+        xsdbool( lv_content CS `q 0 0 0 rg BT /F1 10 Tf 53 761.78 Td <37> Tj ET Q` ) ).
+
+    " a table that is narrower than the page stands at the right margin,
+    " and so does the line below its rows
+    fresh( ).
+    mo_layout->table( columns = VALUE #( ( name = `NAME` width = 100 )
+                                         ( name = `QTY`  width = 100 ) )
+                      rows    = lt_row
+                      options = VALUE #( rtl    = abap_true
+                                         border = zabaputil_cl_util_pdf_layout=>cs_border-rows ) ).
+    lv_content = mo_pdf->page( 1 )->content( ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `345.28 773.39 m 545.28 773.39 l S` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |BT /F1 10 Tf 436.28 780.28 Td <37> Tj ET| ) ).
+  ENDMETHOD.
+
+  METHOD indent_moves_the_margin.
+    mo_layout->indent( 20 ).
+    cl_abap_unit_assert=>assert_equals( exp = `70` act = num( mo_layout->margin_left( ) ) ).
+    mo_layout->text( `a` ).
+    mo_layout->indent( -20 ).
+    mo_layout->text( `b` ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = |BT /F1 10 Tf 70 783.28 Td <61> Tj ET\nBT /F1 10 Tf 50 770.78 Td <62> Tj ET|
+        act = mo_pdf->page( 1 )->content( ) ).
+  ENDMETHOD.
+
+  METHOD right_to_left_markup.
+    " a line with markup is put into the order it is drawn in as a whole:
+    " the bold word of a line from right to left stands at the left, the
+    " Hebrew letter - a question mark in Courier - at the right margin
+    DATA(lv_alef) = zabaputil_cl_util_pdf_font_std=>char( 1488 ).
+    mo_layout->rich_text( val   = |{ lv_alef } <b>ab</b>|
+                          align = `R` ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = |BT /F2 10 Tf 521.28 783.28 Td { mo_font->encode( `ab` ) } Tj ET\n| &&
+              |BT /F1 10 Tf 533.28 783.28 Td <203F> Tj ET|
+        act = mo_pdf->page( 1 )->content( ) ).
+    " the lines of such a paragraph carry the mark of its direction
+    DATA(lt_line) = mo_layout->wrap_markup( val   = |{ lv_alef } <b>ab</b>|
+                                            width = 500 ).
+    cl_abap_unit_assert=>assert_equals( exp = |{ zabaputil_cl_util_pdf_bidi=>mark( ) }{ lv_alef } <b>ab</b>|
+                                        act = lt_line[ 1 ] ).
+    " the right margin moves like the left one
+    fresh( ).
+    mo_layout->indent( val   = 20
+                       right = abap_true ).
+    mo_layout->text( val   = `ab`
+                     align = `R` ).
+    cl_abap_unit_assert=>assert_equals( exp = `BT /F1 10 Tf 513.28 783.28 Td <6162> Tj ET`
+                                        act = mo_pdf->page( 1 )->content( ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `50` act = num( mo_layout->margin_left( ) ) ).
   ENDMETHOD.
 
 ENDCLASS.

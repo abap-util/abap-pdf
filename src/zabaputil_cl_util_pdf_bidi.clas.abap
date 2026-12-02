@@ -26,6 +26,13 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
     " zabaputil_cl_util_pdf_page=>text and zabaputil_cl_util_pdf_layout
     " do both by themselves; a text without such letters costs one look.
 
+    TYPES:
+      BEGIN OF ty_s_piece,
+        index TYPE i,
+        text  TYPE string,
+      END OF ty_s_piece.
+    TYPES ty_t_piece TYPE STANDARD TABLE OF ty_s_piece WITH EMPTY KEY.
+
     "! Whether a text has Hebrew or Arabic in it - letters, their
     "! presentation forms, or a mark of the direction
     CLASS-METHODS has_rtl
@@ -58,6 +65,19 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
         val           TYPE clike
       RETURNING
         VALUE(result) TYPE string.
+
+    "! One line that is several texts - the pieces of a line with markup,
+    "! each in a style of its own - in the order it is drawn in: the
+    "! texts are shaped, the line is reordered as a whole, and what then
+    "! stands side by side and comes from one text is one piece
+    "! @parameter texts  | the texts of the line, in the order they are read
+    "! @parameter result | the pieces from left to right, each with the
+    "!                     index of its text
+    CLASS-METHODS pieces
+      IMPORTING
+        texts         TYPE string_table
+      RETURNING
+        VALUE(result) TYPE ty_t_piece.
 
     "! A text as it is read: presentation forms as their letters again,
     "! without marks of the direction - what a search finds
@@ -111,6 +131,8 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
         class    TYPE ty_class,
         original TYPE ty_class,
         level    TYPE i,
+        "! of pieces( ): the text the character comes from
+        origin   TYPE i,
       END OF ty_s_char.
     TYPES ty_t_char TYPE STANDARD TABLE OF ty_s_char WITH EMPTY KEY.
     TYPES:
@@ -180,6 +202,13 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
         codes         TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint
       RETURNING
         VALUE(result) TYPE string.
+
+    "! The characters of a line in the order they are drawn in - the
+    "! Unicode Bidirectional Algorithm; marks of the direction stay in the
+    "! table, for the caller to leave out
+    CLASS-METHODS reorder
+      CHANGING
+        chars TYPE ty_t_char.
 
     "! Turn the characters from one index to another around
     CLASS-METHODS turn
@@ -636,6 +665,87 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA lt_char   TYPE ty_t_char.
     DATA ls_char   TYPE ty_s_char.
     DATA lt_result TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+
+    result = val.
+    IF has_rtl( val ) = abap_false.
+      RETURN.
+    ENDIF.
+
+    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO DATA(lv_code).
+      ls_char-code = lv_code.
+      ls_char-class = class_of( lv_code ).
+      ls_char-original = ls_char-class.
+      INSERT ls_char INTO TABLE lt_char.
+    ENDLOOP.
+    reorder( CHANGING chars = lt_char ).
+
+    LOOP AT lt_char ASSIGNING FIELD-SYMBOL(<char>).
+      IF <char>-original = `B` OR <char>-code = c_lrm OR <char>-code = c_rlm OR <char>-code = c_alm.
+        CONTINUE.
+      ENDIF.
+      INSERT <char>-code INTO TABLE lt_result.
+    ENDLOOP.
+    result = text_of( lt_result ).
+
+  ENDMETHOD.
+
+  METHOD pieces.
+
+    DATA lt_char  TYPE ty_t_char.
+    DATA ls_char  TYPE ty_s_char.
+    DATA lt_code  TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA ls_piece TYPE ty_s_piece.
+    DATA lv_rtl   TYPE abap_bool.
+
+    LOOP AT texts INTO DATA(lv_text).
+      ls_char-origin = sy-tabix.
+      IF has_rtl( lv_text ) = abap_true.
+        lv_rtl = abap_true.
+        lv_text = shape( lv_text ).
+      ENDIF.
+      LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( lv_text ) INTO DATA(lv_code).
+        ls_char-code = lv_code.
+        ls_char-class = class_of( lv_code ).
+        ls_char-original = ls_char-class.
+        INSERT ls_char INTO TABLE lt_char.
+      ENDLOOP.
+    ENDLOOP.
+
+    " nothing from right to left: the texts as they are, one after the other
+    IF lv_rtl = abap_false.
+      LOOP AT texts INTO lv_text.
+        IF lv_text IS NOT INITIAL.
+          INSERT VALUE #( index = sy-tabix
+                          text  = lv_text ) INTO TABLE result.
+        ENDIF.
+      ENDLOOP.
+      RETURN.
+    ENDIF.
+
+    reorder( CHANGING chars = lt_char ).
+
+    " what stands side by side and comes from one text is one piece
+    LOOP AT lt_char ASSIGNING FIELD-SYMBOL(<char>).
+      IF <char>-original = `B` OR <char>-code = c_lrm OR <char>-code = c_rlm OR <char>-code = c_alm.
+        CONTINUE.
+      ENDIF.
+      IF <char>-origin <> ls_piece-index AND lt_code IS NOT INITIAL.
+        ls_piece-text = text_of( lt_code ).
+        INSERT ls_piece INTO TABLE result.
+        CLEAR lt_code.
+      ENDIF.
+      ls_piece-index = <char>-origin.
+      INSERT <char>-code INTO TABLE lt_code.
+    ENDLOOP.
+    IF lt_code IS NOT INITIAL.
+      ls_piece-text = text_of( lt_code ).
+      INSERT ls_piece INTO TABLE result.
+    ENDIF.
+
+  ENDMETHOD.
+
+  METHOD reorder.
+
     DATA lv_base   TYPE i.
     DATA lv_sos    TYPE ty_class.
     DATA lv_prev   TYPE ty_class.
@@ -650,21 +760,12 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA ls_pair   TYPE ty_s_pair.
     DATA lt_pair   TYPE STANDARD TABLE OF ty_s_pair WITH EMPTY KEY.
 
-    result = val.
-    IF has_rtl( val ) = abap_false.
-      RETURN.
-    ENDIF.
+    FIELD-SYMBOLS <char> TYPE ty_s_char.
 
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO DATA(lv_code).
-      ls_char-code = lv_code.
-      ls_char-class = class_of( lv_code ).
-      ls_char-original = ls_char-class.
-      INSERT ls_char INTO TABLE lt_char.
-    ENDLOOP.
-    DATA(lv_count) = lines( lt_char ).
+    DATA(lv_count) = lines( chars ).
 
     " the direction of the line: that of its first strong character (P2, P3)
-    LOOP AT lt_char ASSIGNING FIELD-SYMBOL(<char>) WHERE class = `L` OR class = `R` OR class = `A`.
+    LOOP AT chars ASSIGNING <char> WHERE class = `L` OR class = `R` OR class = `A`.
       IF <char>-class <> `L`.
         lv_base = 1.
       ENDIF.
@@ -674,7 +775,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
 
     " W1: a mark is what stands before it - and so is what has no width
     lv_prev = lv_sos.
-    LOOP AT lt_char ASSIGNING <char>.
+    LOOP AT chars ASSIGNING <char>.
       IF <char>-class = `M` OR <char>-class = `B`.
         <char>-class = lv_prev.
       ENDIF.
@@ -683,7 +784,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " W2: a European number after an Arabic letter is an Arabic number;
     " W3: an Arabic letter is a letter from right to left
     lv_strong = lv_sos.
-    LOOP AT lt_char ASSIGNING <char>.
+    LOOP AT chars ASSIGNING <char>.
       CASE <char>-class.
         WHEN `L` OR `R` OR `A`.
           lv_strong = <char>-class.
@@ -693,15 +794,15 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
           ENDIF.
       ENDCASE.
     ENDLOOP.
-    LOOP AT lt_char ASSIGNING <char> WHERE class = `A`.
+    LOOP AT chars ASSIGNING <char> WHERE class = `A`.
       <char>-class = `R`.
     ENDLOOP.
     " W4: one separator between two numbers of a kind belongs to them
     lv_index = 2.
     WHILE lv_index < lv_count.
-      ASSIGN lt_char[ lv_index ] TO <char>.
-      lv_left = lt_char[ lv_index - 1 ]-class.
-      lv_right = lt_char[ lv_index + 1 ]-class.
+      ASSIGN chars[ lv_index ] TO <char>.
+      lv_left = chars[ lv_index - 1 ]-class.
+      lv_right = chars[ lv_index + 1 ]-class.
       IF lv_left = lv_right.
         IF ( <char>-class = `S` OR <char>-class = `C` ) AND lv_left = `E`.
           <char>-class = `E`.
@@ -713,7 +814,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     ENDWHILE.
     " W5: the terminators beside a European number belong to it
     lv_prev = ``.
-    LOOP AT lt_char ASSIGNING <char>.
+    LOOP AT chars ASSIGNING <char>.
       IF <char>-class = `T` AND lv_prev = `E`.
         <char>-class = `E`.
       ENDIF.
@@ -721,8 +822,8 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     ENDLOOP.
     lv_index = lv_count - 1.
     WHILE lv_index >= 1.
-      ASSIGN lt_char[ lv_index ] TO <char>.
-      IF <char>-class = `T` AND lt_char[ lv_index + 1 ]-class = `E`.
+      ASSIGN chars[ lv_index ] TO <char>.
+      IF <char>-class = `T` AND chars[ lv_index + 1 ]-class = `E`.
         <char>-class = `E`.
       ENDIF.
       lv_index = lv_index - 1.
@@ -730,7 +831,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " W6: the separators and terminators that are left are neutral;
     " W7: a European number after a letter from left to right is one
     lv_strong = lv_sos.
-    LOOP AT lt_char ASSIGNING <char>.
+    LOOP AT chars ASSIGNING <char>.
       CASE <char>-class.
         WHEN `S` OR `T` OR `C`.
           <char>-class = `O`.
@@ -746,7 +847,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " N0: a pair of brackets has one direction - that of the line when a
     " letter of it stands inside, else that of the letters inside when
     " the text before the pair runs their way too
-    LOOP AT lt_char ASSIGNING <char> WHERE class = `O`.
+    LOOP AT chars ASSIGNING <char> WHERE class = `O`.
       lv_index = sy-tabix.
       CASE <char>-code.
         WHEN 40 OR 91 OR 123.
@@ -757,7 +858,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
           lv_end = lines( lt_open ).
           WHILE lv_end >= 1.
             ls_pair-first = lt_open[ lv_end ].
-            IF mirrored( lt_char[ ls_pair-first ]-code ) = <char>-code.
+            IF mirrored( chars[ ls_pair-first ]-code ) = <char>-code.
               ls_pair-last = lv_index.
               INSERT ls_pair INTO TABLE lt_pair.
               DELETE lt_open FROM lv_end.
@@ -773,7 +874,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       DATA(lv_opposite) = abap_false.
       lv_index = ls_pair-first + 1.
       WHILE lv_index < ls_pair-last.
-        lv_left = lt_char[ lv_index ]-class.
+        lv_left = chars[ lv_index ]-class.
         IF lv_left = `E` OR lv_left = `N`.
           lv_left = `R`.
         ENDIF.
@@ -794,7 +895,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
         " when the text before them does
         lv_index = ls_pair-first - 1.
         WHILE lv_index >= 1.
-          lv_left = lt_char[ lv_index ]-class.
+          lv_left = chars[ lv_index ]-class.
           IF lv_left = `E` OR lv_left = `N`.
             lv_left = `R`.
           ENDIF.
@@ -805,9 +906,9 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
           lv_index = lv_index - 1.
         ENDWHILE.
       ENDIF.
-      ASSIGN lt_char[ ls_pair-first ] TO <char>.
+      ASSIGN chars[ ls_pair-first ] TO <char>.
       <char>-class = lv_right.
-      ASSIGN lt_char[ ls_pair-last ] TO <char>.
+      ASSIGN chars[ ls_pair-last ] TO <char>.
       <char>-class = lv_right.
     ENDLOOP.
 
@@ -815,14 +916,14 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " counts as right to left -, the others the direction of the line
     lv_index = 1.
     WHILE lv_index <= lv_count.
-      ASSIGN lt_char[ lv_index ] TO <char>.
+      ASSIGN chars[ lv_index ] TO <char>.
       IF <char>-class <> `O` AND <char>-class <> `W`.
         lv_index = lv_index + 1.
         CONTINUE.
       ENDIF.
       lv_end = lv_index.
       WHILE lv_end < lv_count.
-        lv_right = lt_char[ lv_end + 1 ]-class.
+        lv_right = chars[ lv_end + 1 ]-class.
         IF lv_right <> `O` AND lv_right <> `W`.
           EXIT.
         ENDIF.
@@ -830,11 +931,11 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       ENDWHILE.
       lv_left = lv_sos.
       IF lv_index > 1.
-        lv_left = lt_char[ lv_index - 1 ]-class.
+        lv_left = chars[ lv_index - 1 ]-class.
       ENDIF.
       lv_right = lv_sos.
       IF lv_end < lv_count.
-        lv_right = lt_char[ lv_end + 1 ]-class.
+        lv_right = chars[ lv_end + 1 ]-class.
       ENDIF.
       IF lv_left = `E` OR lv_left = `N`.
         lv_left = `R`.
@@ -846,14 +947,14 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
         lv_left = lv_sos.
       ENDIF.
       WHILE lv_index <= lv_end.
-        ASSIGN lt_char[ lv_index ] TO <char>.
+        ASSIGN chars[ lv_index ] TO <char>.
         <char>-class = lv_left.
         lv_index = lv_index + 1.
       ENDWHILE.
     ENDWHILE.
 
     " I1, I2: the levels - even from left to right, odd from right to left
-    LOOP AT lt_char ASSIGNING <char>.
+    LOOP AT chars ASSIGNING <char>.
       IF lv_base = 0.
         <char>-level = SWITCH #( <char>-class
                                  WHEN `L` THEN 0
@@ -871,7 +972,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " L1: the blanks at the end of the line have the direction of the line
     lv_index = lv_count.
     WHILE lv_index >= 1.
-      ASSIGN lt_char[ lv_index ] TO <char>.
+      ASSIGN chars[ lv_index ] TO <char>.
       IF <char>-original <> `W` AND <char>-original <> `B`.
         EXIT.
       ENDIF.
@@ -879,7 +980,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       lv_index = lv_index - 1.
     ENDWHILE.
     " L4: a bracket in a run from right to left opens the other way
-    LOOP AT lt_char ASSIGNING <char>.
+    LOOP AT chars ASSIGNING <char>.
       IF <char>-level MOD 2 = 1.
         <char>-code = mirrored( <char>-code ).
       ENDIF.
@@ -891,20 +992,20 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     WHILE lv_level >= 1.
       lv_index = 1.
       WHILE lv_index <= lv_count.
-        IF lt_char[ lv_index ]-level < lv_level.
+        IF chars[ lv_index ]-level < lv_level.
           lv_index = lv_index + 1.
           CONTINUE.
         ENDIF.
         lv_end = lv_index.
         WHILE lv_end < lv_count.
-          IF lt_char[ lv_end + 1 ]-level < lv_level.
+          IF chars[ lv_end + 1 ]-level < lv_level.
             EXIT.
           ENDIF.
           lv_end = lv_end + 1.
         ENDWHILE.
         turn( EXPORTING first = lv_index
                         last  = lv_end
-              CHANGING  chars = lt_char ).
+              CHANGING  chars = chars ).
         lv_index = lv_end + 1.
       ENDWHILE.
       lv_level = lv_level - 1.
@@ -914,37 +1015,29 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " of no width is drawn after the one it belongs to
     lv_index = 1.
     WHILE lv_index <= lv_count.
-      ASSIGN lt_char[ lv_index ] TO <char>.
+      ASSIGN chars[ lv_index ] TO <char>.
       IF <char>-original <> `M` OR <char>-level MOD 2 = 0.
         lv_index = lv_index + 1.
         CONTINUE.
       ENDIF.
       lv_end = lv_index.
       WHILE lv_end <= lv_count.
-        ASSIGN lt_char[ lv_end ] TO <char>.
+        ASSIGN chars[ lv_end ] TO <char>.
         IF <char>-original <> `M` OR <char>-level MOD 2 = 0.
           EXIT.
         ENDIF.
         lv_end = lv_end + 1.
       ENDWHILE.
       IF lv_end <= lv_count.
-        ASSIGN lt_char[ lv_end ] TO <char>.
+        ASSIGN chars[ lv_end ] TO <char>.
         IF <char>-level MOD 2 = 1.
           turn( EXPORTING first = lv_index
                           last  = lv_end
-                CHANGING  chars = lt_char ).
+                CHANGING  chars = chars ).
         ENDIF.
       ENDIF.
       lv_index = lv_end + 1.
     ENDWHILE.
-
-    LOOP AT lt_char ASSIGNING <char>.
-      IF <char>-original = `B` OR <char>-code = c_lrm OR <char>-code = c_rlm OR <char>-code = c_alm.
-        CONTINUE.
-      ENDIF.
-      INSERT <char>-code INTO TABLE lt_result.
-    ENDLOOP.
-    result = text_of( lt_result ).
 
   ENDMETHOD.
 

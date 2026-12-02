@@ -78,6 +78,10 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         "! the data (source): in the flow one after the other, in an absolute
         "! form every h mm from its y on
         repeat     TYPE string VALUE `REPEAT`,
+        "! a text that is simple HTML (flow): headings, paragraphs, lists,
+        "! tables, bold and italic - what zabaputil_cl_util_pdf_html reads. The
+        "! values of its placeholders are text, never tags
+        html       TYPE string VALUE `HTML`,
       END OF cs_type.
 
     TYPES ty_length TYPE p LENGTH 8 DECIMALS 2.
@@ -270,6 +274,10 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         "! the language of the texts of the form, `en` or `de-DE` - what a
         "! screen reader reads them in
         language      TYPE string,
+        "! a form from right to left, as Arabic and Hebrew read it: its
+        "! tables are mirrored - the first column at the right margin - and
+        "! a text without an alignment of its own ends at the right
+        rtl           TYPE abap_bool,
         t_element     TYPE ty_t_element,
         "! the texts of the form in other languages, for to_language( ) and
         "! the language of print( ), render( ) and build( )
@@ -904,6 +912,23 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
       CHANGING
         result TYPE string_table.
 
+    "! A form from right to left as the elements say it: the tables
+    "! mirrored, the texts without an alignment at the right
+    CLASS-METHODS rtl_form
+      IMPORTING
+        val           TYPE ty_s_form
+      RETURNING
+        VALUE(result) TYPE ty_s_form.
+
+    "! The HTML of an element with its placeholders filled: those of the
+    "! texts between the tags, their values as text of HTML
+    CLASS-METHODS html_resolved
+      IMPORTING
+        val           TYPE string
+        data          TYPE any
+      RETURNING
+        VALUE(result) TYPE string.
+
     "! What a text is in the structure of a tagged form: a heading of the
     "! level of its bookmark, a paragraph without one
     CLASS-METHODS element_tag
@@ -997,6 +1022,18 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
                         data = data ).
       ELSE.
         result = build( ls_translated ).
+      ENDIF.
+      RETURN.
+    ENDIF.
+
+    " from right to left: the same form with its tables mirrored
+    IF val-rtl = abap_true.
+      DATA(ls_mirrored) = rtl_form( val ).
+      IF data IS SUPPLIED.
+        result = build( val  = ls_mirrored
+                        data = data ).
+      ELSE.
+        result = build( ls_mirrored ).
       ENDIF.
       RETURN.
     ENDIF.
@@ -1371,7 +1408,7 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
 
     CASE element-type.
 
-      WHEN cs_type-text OR cs_type-barcode.
+      WHEN cs_type-text OR cs_type-barcode OR cs_type-html.
         check_text( EXPORTING text    = element-text
                               data    = data
                               outer   = outer
@@ -3156,6 +3193,22 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
                     data      = data
                     with_data = with_data ).
 
+      WHEN cs_type-html.
+        lv_text = element-text.
+        IF with_data = abap_true.
+          lv_text = html_resolved( val  = lv_text
+                                   data = data ).
+        ENDIF.
+        zabaputil_cl_util_pdf_html=>flow( pdf    = pdf
+                                     layout = layout
+                                     val    = lv_text
+                                     font   = element_font( pdf     = pdf
+                                                            element = element )
+                                     size   = element_size( element )
+                                     color  = element_color( element )
+                                     align  = element-align
+                                     rtl    = element-options-rtl ).
+
       WHEN cs_type-line.
         layout->rule( ).
 
@@ -3617,7 +3670,14 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
                                         off = lv_length - 1 ) = |\n|.
           lv_justified = substring( val = lv_justified
                                     len = lv_length - 1 ).
-          IF element-markup = abap_true.
+          IF element-markup = abap_true AND element-w > 0
+              AND zabaputil_cl_util_pdf_bidi=>is_rtl( lv_justified ) = abap_true.
+            layout->markup_line( page  = page
+                                 x     = lv_x + element-w
+                                 y     = lv_y
+                                 val   = lv_justified
+                                 align = `R` ).
+          ELSEIF element-markup = abap_true.
             layout->markup_line( page = page
                                  x    = lv_x
                                  y    = lv_y
@@ -3732,6 +3792,92 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
                y       = lv_top ).
     pdf->page( end_page )->tag_end( ).
     end_y = lv_y.
+
+  ENDMETHOD.
+
+  METHOD rtl_form.
+
+    result = val.
+    CLEAR result-rtl.
+    LOOP AT result-t_element ASSIGNING FIELD-SYMBOL(<element>).
+      CASE <element>-type.
+        WHEN cs_type-table OR cs_type-html.
+          <element>-options-rtl = abap_true.
+        WHEN cs_type-text.
+          " in the flow, or in a box of its width: a text at a place
+          " without a width has no right edge to end at
+          IF <element>-align IS INITIAL
+              AND ( <element>-w > 0 OR ( <element>-fixed = abap_false AND val-absolute = abap_false ) ).
+            <element>-align = `R`.
+          ENDIF.
+      ENDCASE.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+  METHOD html_resolved.
+
+    DATA lv_off   TYPE i.
+    DATA lv_open  TYPE i.
+    DATA lv_close TYPE i.
+    DATA lv_text  TYPE string.
+    DATA lv_brace TYPE i.
+    DATA lv_end   TYPE i.
+
+    DATA(lv_len) = strlen( val ).
+    WHILE lv_off < lv_len.
+      " the text up to the next tag
+      lv_open = find( val = val
+                      sub = `<`
+                      off = lv_off ).
+      IF lv_open < 0.
+        lv_open = lv_len.
+      ENDIF.
+      lv_text = substring( val = val
+                           off = lv_off
+                           len = lv_open - lv_off ).
+      " its placeholders one by one: a value is text, whatever is in it
+      WHILE lv_text IS NOT INITIAL.
+        lv_brace = find( val = lv_text
+                         sub = `{` ).
+        IF lv_brace < 0.
+          EXIT.
+        ENDIF.
+        lv_end = find( val = lv_text
+                       sub = `}`
+                       off = lv_brace ).
+        IF lv_end < 0.
+          EXIT.
+        ENDIF.
+        DATA(lv_holder) = substring( val = lv_text
+                                     off = lv_brace
+                                     len = lv_end - lv_brace + 1 ).
+        DATA(lv_value) = resolve( val  = lv_holder
+                                  data = data ).
+        IF lv_value <> lv_holder.
+          lv_value = zabaputil_cl_util_pdf_html=>html_text( lv_value ).
+        ENDIF.
+        result = result && substring( val = lv_text
+                                      len = lv_brace ) && lv_value.
+        lv_text = substring( val = lv_text
+                             off = lv_end + 1 ).
+      ENDWHILE.
+      result = result && lv_text.
+      IF lv_open >= lv_len.
+        EXIT.
+      ENDIF.
+      " the tag as it is
+      lv_close = find( val = val
+                       sub = `>`
+                       off = lv_open ).
+      IF lv_close < 0.
+        lv_close = lv_len - 1.
+      ENDIF.
+      result = result && substring( val = val
+                                    off = lv_open
+                                    len = lv_close - lv_open + 1 ).
+      lv_off = lv_close + 1.
+    ENDWHILE.
 
   ENDMETHOD.
 

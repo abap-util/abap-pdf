@@ -12,6 +12,7 @@ CLASS ltcl_bidi DEFINITION FINAL
     METHODS detects_rtl                 FOR TESTING.
     METHODS direction_of_a_paragraph    FOR TESTING.
     METHODS latin_untouched             FOR TESTING.
+    METHODS pieces_of_a_line            FOR TESTING.
     METHODS hebrew_word                 FOR TESTING.
     METHODS latin_line                  FOR TESTING.
     METHODS hebrew_line                 FOR TESTING.
@@ -272,6 +273,37 @@ CLASS ltcl_bidi IMPLEMENTATION.
                                         act = zabaputil_cl_util_pdf_bidi=>shape( lv_shaped ) ).
     cl_abap_unit_assert=>assert_equals( exp = `0053 0041 0050 0020 0034 0037 0031 0031 0020 05E9 05DC 05D5 05DD 0020 0641 0627 062A 0648 0631 0629`
                                         act = codes( zabaputil_cl_util_pdf_bidi=>plain( lv_shaped ) ) ).
+  ENDMETHOD.
+
+  METHOD pieces_of_a_line.
+    " a line of three texts - two Hebrew letters and a blank, ab, a blank
+    " and a Hebrew letter: it runs from right to left, so the last text is
+    " drawn first; together the pieces are the line as visual( ) has it
+    DATA(lt_text) = VALUE string_table( ( text( `05D0 05D1 0020` ) ) ( `ab` ) ( text( `0020 05D2` ) ) ).
+    DATA(lt_piece) = zabaputil_cl_util_pdf_bidi=>pieces( lt_text ).
+    cl_abap_unit_assert=>assert_equals( exp = 3 act = lines( lt_piece ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 3 act = lt_piece[ 1 ]-index ).
+    cl_abap_unit_assert=>assert_equals( exp = `05D2 0020` act = codes( lt_piece[ 1 ]-text ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lt_piece[ 2 ]-index ).
+    cl_abap_unit_assert=>assert_equals( exp = `ab` act = lt_piece[ 2 ]-text ).
+    cl_abap_unit_assert=>assert_equals( exp = 1 act = lt_piece[ 3 ]-index ).
+    cl_abap_unit_assert=>assert_equals( exp = `0020 05D1 05D0` act = codes( lt_piece[ 3 ]-text ) ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = zabaputil_cl_util_pdf_bidi=>visual( concat_lines_of( lt_text ) )
+        act = lt_piece[ 1 ]-text && lt_piece[ 2 ]-text && lt_piece[ 3 ]-text ).
+
+    " a text in the middle of a line from left to right is turned where
+    " it stands, and a number in it is a piece between two of the text
+    lt_text = VALUE #( ( `x ` ) ( text( `05D0 0020 0031 0020 05D1` ) ) ( ` y` ) ).
+    lt_piece = zabaputil_cl_util_pdf_bidi=>pieces( lt_text ).
+    cl_abap_unit_assert=>assert_equals( exp = 3 act = lines( lt_piece ) ).
+    cl_abap_unit_assert=>assert_equals( exp = `05D1 0020 0031 0020 05D0` act = codes( lt_piece[ 2 ]-text ) ).
+
+    " without Hebrew or Arabic the texts are the pieces; an empty one is none
+    lt_piece = zabaputil_cl_util_pdf_bidi=>pieces( VALUE #( ( `a` ) ( `` ) ( `b` ) ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( lt_piece ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 3 act = lt_piece[ 2 ]-index ).
+    cl_abap_unit_assert=>assert_equals( exp = `b` act = lt_piece[ 2 ]-text ).
   ENDMETHOD.
 
 ENDCLASS.

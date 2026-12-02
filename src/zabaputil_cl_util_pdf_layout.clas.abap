@@ -105,6 +105,10 @@ CLASS zabaputil_cl_util_pdf_layout DEFINITION
         border_color  TYPE string,
         "! the fill colour of the header row, RRGGBB; empty for E8E8E8
         header_fill   TYPE string,
+        "! a table from right to left, as Arabic and Hebrew read it: the
+        "! first column stands at the right margin, the next ones to its
+        "! left, and a column without an alignment ends at its right edge
+        rtl           TYPE abap_bool,
       END OF ty_s_table_options.
 
     "! @parameter pdf | the document; the margins start at 20 mm on every side
@@ -316,6 +320,24 @@ CLASS zabaputil_cl_util_pdf_layout DEFINITION
     METHODS page
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
+
+    "! Move the left margin - a list, a quotation: what follows starts
+    "! further to the right, until it is moved back
+    "! @parameter val   | by how much, in the unit of the document; negative
+    "!                    for back
+    "! @parameter right | the right margin instead, moved to the left - a
+    "!                    list from right to left
+    METHODS indent
+      IMPORTING
+        val           TYPE numeric
+        right         TYPE abap_bool DEFAULT abap_false
+      RETURNING
+        VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_layout.
+
+    "! The left margin, as set_margins( ) and indent( ) left it
+    METHODS margin_left
+      RETURNING
+        VALUE(result) TYPE f.
 
     "! The cursor: where the next line starts, from the top of the page
     METHODS y
@@ -755,6 +777,23 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
 
   ENDMETHOD.
 
+  METHOD indent.
+
+    IF right = abap_true.
+      mv_right = mv_right + val.
+    ELSE.
+      mv_left = mv_left + val.
+    ENDIF.
+    result = me.
+
+  ENDMETHOD.
+
+  METHOD margin_left.
+
+    result = mv_left.
+
+  ENDMETHOD.
+
   METHOD set_y.
 
     page( ).
@@ -1070,11 +1109,19 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
                           width  = lv_width
                           markup = markup ).
         ELSEIF markup = abap_true.
+          DATA(lv_markup_align) = lv_align.
+          IF lv_align = `J`.
+            lv_markup_align = `L`.
+            IF zabaputil_cl_util_pdf_bidi=>is_rtl( lv_line ) = abap_true.
+              lv_markup_align = `R`.
+              lv_x = mo_page->width( ) - mv_right.
+            ENDIF.
+          ENDIF.
           markup_line( page  = mo_page
                        x     = lv_x
                        y     = mv_y + baseline( mo_font )
                        val   = lv_line
-                       align = COND #( WHEN lv_align = `J` THEN `L` ELSE lv_align ) ).
+                       align = lv_markup_align ).
         ELSE.
           " the last line of a justified paragraph stays where the
           " paragraph starts: at the right when it runs from right to left
@@ -1116,6 +1163,17 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
     DATA lv_visual TYPE abap_bool.
 
     font_check( ).
+
+    " a line with markup from right to left is not spread: its pieces
+    " change places, and it ends at the right
+    IF markup = abap_true AND zabaputil_cl_util_pdf_bidi=>has_rtl( val ) = abap_true.
+      markup_line( page  = page
+                   x     = x + width
+                   y     = y
+                   val   = val
+                   align = `R` ).
+      RETURN.
+    ENDIF.
 
     " the words of the line, each with the markup it is in
     IF markup = abap_true.
@@ -1771,9 +1829,17 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
       lv_fill = ms_options-zebra.
     ENDIF.
 
+    " from right to left: the first column ends at the right margin, and
+    " every column starts where the one before it began
     lv_x = mv_left.
+    IF ms_options-rtl = abap_true.
+      lv_x = mo_page->width( ) - mv_right.
+    ENDIF.
     LOOP AT mt_column ASSIGNING FIELD-SYMBOL(<column>).
       lv_index = sy-tabix.
+      IF ms_options-rtl = abap_true.
+        lv_x = lv_x - <column>-width.
+      ENDIF.
 
       IF lv_fill IS NOT INITIAL.
         mo_page->set_fill_color( lv_fill ).
@@ -1793,6 +1859,9 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
       ENDIF.
 
       lv_align = to_upper( <column>-align ).
+      IF lv_align IS INITIAL AND ms_options-rtl = abap_true.
+        lv_align = `R`.
+      ENDIF.
       CASE lv_align.
         WHEN `R`.
           lv_text_x = lv_x + <column>-width - lv_pad.
@@ -1876,11 +1945,18 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
         mo_page->tag_end( ).
       ENDIF.
 
-      lv_x = lv_x + <column>-width.
+      IF ms_options-rtl = abap_false.
+        lv_x = lv_x + <column>-width.
+      ENDIF.
       lv_width = lv_width + <column>-width.
     ENDLOOP.
 
-    IF ms_options-border = cs_border-rows.
+    IF ms_options-border = cs_border-rows AND ms_options-rtl = abap_true.
+      mo_page->line( x1 = mo_page->width( ) - mv_right - lv_width
+                     y1 = mv_y + lv_row_height
+                     x2 = mo_page->width( ) - mv_right
+                     y2 = mv_y + lv_row_height ).
+    ELSEIF ms_options-border = cs_border-rows.
       mo_page->line( x1 = mv_left
                      y1 = mv_y + lv_row_height
                      x2 = mv_left + lv_width
@@ -2021,7 +2097,12 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
                                       off = 1
                                       len = lv_close - 1 ) ).
         lv_known = abap_true.
-        IF lv_tag = `b` OR lv_tag = `i` OR lv_tag = `u` OR lv_tag = `/b` OR lv_tag = `/i` OR lv_tag = `/u`
+        IF lv_tag = `lt`.
+          " a `<` of the text, written so that what follows it is no tag
+          ls_run-text = ls_run-text && `<`.
+          lv_rest = substring( val = lv_rest
+                               off = lv_close + 1 ).
+        ELSEIF lv_tag = `b` OR lv_tag = `i` OR lv_tag = `u` OR lv_tag = `/b` OR lv_tag = `/i` OR lv_tag = `/u`
             OR lv_tag = `/color` OR ( strlen( lv_tag ) = 12 AND lv_tag CP `color=*` ).
           " the text so far in the style so far
           IF ls_run-text IS NOT INITIAL.
@@ -2099,7 +2180,25 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
         lv_open = |{ lv_open }<u>|.
         lv_close = |</u>{ lv_close }|.
       ENDIF.
-      result = result && lv_open && <run>-text && lv_close.
+      " a `<` of the text must not open a tag when the pieces are read
+      " again: written as <lt> where it would
+      DATA(lv_text) = <run>-text.
+      IF lv_text CS `<`.
+        DATA(lt_again) = runs( lv_text ).
+        DATA(lv_escape) = abap_true.
+        IF lines( lt_again ) = 1.
+          DATA(ls_again) = lt_again[ 1 ].
+          lv_escape = xsdbool( ls_again-text <> lv_text OR ls_again-bold = abap_true OR ls_again-italic = abap_true
+                               OR ls_again-underline = abap_true OR ls_again-color IS NOT INITIAL ).
+        ENDIF.
+        IF lv_escape = abap_true.
+          lv_text = replace( val  = lv_text
+                             sub  = `<`
+                             with = `<lt>`
+                             occ  = 0 ).
+        ENDIF.
+      ENDIF.
+      result = result && lv_open && lv_text && lv_close.
     ENDLOOP.
 
   ENDMETHOD.
@@ -2133,6 +2232,17 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
     " the pieces split at the blanks: a blank is a piece of its own
     DATA(lt_run) = runs( CONV string( val ) ).
     DATA lt_token TYPE ty_t_run.
+    " Arabic is measured in the forms it is drawn in; a paragraph from
+    " right to left has the mark of that in front of every line
+    DATA(lv_rtl) = abap_false.
+    IF zabaputil_cl_util_pdf_bidi=>has_rtl( val ) = abap_true.
+      DATA(lv_plain) = ``.
+      LOOP AT lt_run ASSIGNING FIELD-SYMBOL(<shaped>).
+        <shaped>-text = zabaputil_cl_util_pdf_bidi=>shape( <shaped>-text ).
+        lv_plain = lv_plain && <shaped>-text.
+      ENDLOOP.
+      lv_rtl = zabaputil_cl_util_pdf_bidi=>is_rtl( lv_plain ).
+    ENDIF.
     LOOP AT lt_run INTO DATA(ls_run).
       SPLIT ls_run-text AT ` ` INTO TABLE DATA(lt_part).
       " SPLIT drops a blank at the end
@@ -2217,6 +2327,14 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
       INSERT markup( lt_line ) INTO TABLE result.
     ENDIF.
 
+    IF lv_rtl = abap_true.
+      LOOP AT result ASSIGNING FIELD-SYMBOL(<line>).
+        IF <line> IS NOT INITIAL.
+          <line> = zabaputil_cl_util_pdf_bidi=>mark( ) && <line>.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+
   ENDMETHOD.
 
   METHOD markup_line.
@@ -2243,8 +2361,60 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
 
     lv_x = x.
     lv_y = y.
-    DATA(lv_width) = runs_width( lt_merged ) / mv_scale.
     DATA(lv_align) = to_upper( align ).
+
+    " Hebrew or Arabic: the line is put into the order it is drawn in as
+    " a whole, and what then stands side by side in one style is a piece
+    IF zabaputil_cl_util_pdf_bidi=>has_rtl( val ) = abap_true.
+      DATA lt_text TYPE string_table.
+      LOOP AT lt_merged INTO ls_run.
+        INSERT ls_run-text INTO TABLE lt_text.
+      ENDLOOP.
+      DATA(lt_piece) = zabaputil_cl_util_pdf_bidi=>pieces( lt_text ).
+      DATA(lv_all) = CONV f( 0 ).
+      LOOP AT lt_piece INTO DATA(ls_piece).
+        ls_run = lt_merged[ ls_piece-index ].
+        lv_all = lv_all + style_font( bold   = ls_run-bold
+                                      italic = ls_run-italic )->width( val  = ls_piece-text
+                                                                      size = mv_size ) / mv_scale.
+      ENDLOOP.
+      CASE lv_align.
+        WHEN `R`.
+          lv_x = lv_x - lv_all.
+        WHEN `C`.
+          lv_x = lv_x - lv_all / 2.
+      ENDCASE.
+      LOOP AT lt_piece INTO ls_piece.
+        ls_run = lt_merged[ ls_piece-index ].
+        DATA(lo_piece_font) = style_font( bold   = ls_run-bold
+                                          italic = ls_run-italic ).
+        DATA(lv_piece_color) = ls_run-color.
+        IF lv_piece_color IS INITIAL.
+          lv_piece_color = mv_color.
+        ENDIF.
+        page->set_font( font = lo_piece_font
+                        size = mv_size ).
+        page->set_text_color( lv_piece_color ).
+        page->text( x    = lv_x
+                    y    = lv_y
+                    val  = ls_piece-text
+                    bidi = abap_false ).
+        DATA(lv_piece_width) = lo_piece_font->width( val  = ls_piece-text
+                                                     size = mv_size ) / mv_scale.
+        IF ls_run-underline = abap_true.
+          page->set_draw_color( lv_piece_color ).
+          page->set_line_width( mv_size / 20 ).
+          page->line( x1 = lv_x
+                      y1 = lv_y + mv_size / 10 / mv_scale
+                      x2 = lv_x + lv_piece_width
+                      y2 = lv_y + mv_size / 10 / mv_scale ).
+        ENDIF.
+        lv_x = lv_x + lv_piece_width.
+      ENDLOOP.
+      RETURN.
+    ENDIF.
+
+    DATA(lv_width) = runs_width( lt_merged ) / mv_scale.
     CASE lv_align.
       WHEN `R`.
         lv_x = lv_x - lv_width.

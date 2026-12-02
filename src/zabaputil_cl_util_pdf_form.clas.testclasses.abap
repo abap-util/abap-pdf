@@ -149,6 +149,9 @@ CLASS ltcl_form DEFINITION FINAL
     METHODS translate_lists_texts   FOR TESTING.
     METHODS translate_printed       FOR TESTING.
     METHODS translate_as_text       FOR TESTING.
+    METHODS html_element            FOR TESTING.
+    METHODS html_values_are_text    FOR TESTING.
+    METHODS right_to_left_form      FOR TESTING.
     METHODS pdfua_needs             FOR TESTING.
     METHODS pdfua_structure         FOR TESTING.
     METHODS pdfua_absolute          FOR TESTING.
@@ -2247,6 +2250,85 @@ CLASS ltcl_form IMPLEMENTATION.
         `<TRANSLATION>Hallo {NAME},&#10;danke</TRANSLATION></item></T_TRANSLATION>` ) ).
     cl_abap_unit_assert=>assert_equals( exp = ms_form
                                         act = zabaputil_cl_util_pdf_form=>parse( lv_text ) ).
+  ENDMETHOD.
+
+  METHOD html_element.
+    " an element that is HTML: flowed where it stands, in the font and
+    " the size of the element; what follows goes on below it
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-html
+                                   text = `<p>No. <b>{NUMBER}</b></p><ul><li>{HEAD-CITY}</li></ul>`
+                                   font = `Courier`
+                                   size = 10 )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `after` ) ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( val  = ms_form
+                                                 data = ms_data ).
+    DATA(lv_content) = lo_pdf->page( 1 )->content( ).
+    DATA(lo_courier) = lo_pdf->font( `Courier` ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |{ lo_courier->encode( `No. ` ) } Tj| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |{ lo_courier->encode( `4711` ) } Tj| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |{ lo_courier->encode( `Bonn` ) } Tj| ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = shown( pdf  = lo_pdf
+                                                     page = 1
+                                                     text = `after` ) ).
+    " without data the placeholders are printed
+    lo_pdf = zabaputil_cl_util_pdf_form=>build( ms_form ).
+    DATA(lv_holder) = `{NUMBER}`.
+    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 1 )->content( ) CS |{ lo_courier->encode( lv_holder ) } Tj| ) ).
+    " a name the data does not have is reported
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-html
+                                   text = `<p>{NOPE}</p>` ) ).
+    DATA(lt_unknown) = zabaputil_cl_util_pdf_form=>check( val  = ms_form
+                                                     data = ms_data ).
+    cl_abap_unit_assert=>assert_equals( exp = 1 act = lines( lt_unknown ) ).
+  ENDMETHOD.
+
+  METHOD html_values_are_text.
+    " a value is text, whatever is in it: no tag, no entity
+    ms_data-name = `<b>A&amp;B</b>`.
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-html
+                                   text = `<p title="{NAME}">x {NAME} &amp; y</p>`
+                                   font = `Courier` ) ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( val  = ms_form
+                                                 data = ms_data ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 1 )->content( ) CS
+        |{ lo_pdf->font( `Courier` )->encode( `x <b>A&amp;B</b> & y` ) } Tj| ) ).
+  ENDMETHOD.
+
+  METHOD right_to_left_form.
+    " a form from right to left: its tables are mirrored, a text without
+    " an alignment ends at the right margin - 170 mm are 481.89 points
+    ms_form-rtl = abap_true.
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `ab`
+                                   font = `Courier` )
+                                 ( type  = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text  = `cd`
+                                   font  = `Courier`
+                                   align = `L` )
+                                 ( type     = zabaputil_cl_util_pdf_form=>cs_type-table
+                                   source   = `T_ITEMS`
+                                   font     = `Courier`
+                                   t_column = VALUE #( ( name = `POS`  width = 20 )
+                                                       ( name = `TEXT` width = 30 ) ) ) ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( val  = ms_form
+                                                 data = ms_data ).
+    DATA(lv_content) = lo_pdf->page( 1 )->content( ).
+    DATA(lo_courier) = lo_pdf->font( `Courier` ).
+    " the right margin is at 538.587: `ab` is 12 wide and ends there, `cd`
+    " starts at the left margin
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |Tf 526.587 776.587 Td { lo_courier->encode( `ab` ) } Tj| ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |Tf 56.693 764.087 Td { lo_courier->encode( `cd` ) } Tj| ) ).
+    " the first column, 20 mm wide, is the one at the right margin; its
+    " cells end three points before their right edge
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `481.894 741.697 56.693 18.5 re S` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `396.855 741.697 85.039 18.5 re S` ) ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |Tf 523.587 748.587 Td { lo_courier->encode( `10` ) } Tj| ) ).
+    " it is part of the text of the form
+    cl_abap_unit_assert=>assert_true( xsdbool( zabaputil_cl_util_pdf_form=>stringify( ms_form ) CS `<RTL>X</RTL>` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = ms_form
+                                        act = zabaputil_cl_util_pdf_form=>parse( zabaputil_cl_util_pdf_form=>stringify( ms_form ) ) ).
   ENDMETHOD.
 
 ENDCLASS.
