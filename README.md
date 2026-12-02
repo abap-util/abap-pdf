@@ -113,9 +113,9 @@ code is built and tested.
 
 abap-pdf stands on the work of others:
 
-- **Where it started:** [open-abap-pdf](https://github.com/open-abap/open-abap-pdf) by Lars Hvam
-- [zcl_pdf](https://github.com/beraadim/zcl_pdf) by Bjørn Espen Raadim
-- [abapPDF](https://github.com/IbrahimAsiriDev/abappdf) by Ibrahim Asiri
+- **Where it started:** [open-abap-pdf](https://github.com/open-abap/open-abap-pdf) by Lars Hvam,
+  [zcl_pdf](https://github.com/beraadim/zcl_pdf) by Bjørn Espen Raadim and
+  [abapPDF](https://github.com/IbrahimAsiriDev/abappdf) by Ibrahim Asiri
 - **Built and tested without an SAP system:** [abaplint](https://github.com/abaplint/abaplint), the
   [abaplint transpiler](https://github.com/abaplint/transpiler), [open-abap-core](https://github.com/open-abap/open-abap-core)
   and [steampunk-2305-api-intersect-702](https://github.com/abapedia/steampunk-2305-api-intersect-702)
