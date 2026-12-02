@@ -196,6 +196,23 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         image_h     TYPE ty_length,
       END OF ty_s_area.
 
+    " A text of the form in another language: the form is written in one
+    " language, and printed in another its texts are looked up here - a
+    " text that is not found stays as it is
+    TYPES:
+      BEGIN OF ty_s_translation,
+        "! the language, as it is asked for: `de`, `fr-CH`. A text asked for
+        "! in `de-AT` that has no translation there is taken from `de`
+        language    TYPE string,
+        "! a text as it stands in the form, with its placeholders: of a text
+        "! element, the title of a column, a header, the title of the form
+        "! (texts( ) lists them)
+        text        TYPE string,
+        "! what is printed instead
+        translation TYPE string,
+      END OF ty_s_translation.
+    TYPES ty_t_translation TYPE STANDARD TABLE OF ty_s_translation WITH EMPTY KEY.
+
     TYPES:
       BEGIN OF ty_s_form,
         name          TYPE string,
@@ -254,6 +271,9 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         "! screen reader reads them in
         language      TYPE string,
         t_element     TYPE ty_t_element,
+        "! the texts of the form in other languages, for translate( ) and
+        "! the language of print( ), render( ) and build( )
+        t_translation TYPE ty_t_translation,
       END OF ty_s_form.
 
     CONSTANTS:
@@ -336,24 +356,28 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         VALUE(result) TYPE ty_s_form.
 
     "! The document of a form, to add to it or to look at its pages
-    "! @parameter val  | the form
-    "! @parameter data | a structure with the components the form names, or an
-    "!                   object with them as public attributes
+    "! @parameter val      | the form
+    "! @parameter data     | a structure with the components the form names, or an
+    "!                       object with them as public attributes
+    "! @parameter language | print the form in this language: translate( ) first
     CLASS-METHODS build
       IMPORTING
         val           TYPE ty_s_form
         data          TYPE any OPTIONAL
+        language      TYPE clike OPTIONAL
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf.
 
     "! The PDF file of a form
-    "! @parameter val  | the form
-    "! @parameter data | a structure with the components the form names, or an
-    "!                   object with them as public attributes
+    "! @parameter val      | the form
+    "! @parameter data     | a structure with the components the form names, or an
+    "!                       object with them as public attributes
+    "! @parameter language | print the form in this language: translate( ) first
     CLASS-METHODS render
       IMPORTING
         val           TYPE ty_s_form
         data          TYPE any OPTIONAL
+        language      TYPE clike OPTIONAL
       RETURNING
         VALUE(result) TYPE xstring.
 
@@ -395,12 +419,38 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
         VALUE(result) TYPE ty_s_form.
 
     "! The PDF file of a data class: its form, printed with its attributes
-    "! @parameter data | an instance of the data class, its attributes filled
+    "! @parameter data     | an instance of the data class, its attributes filled
+    "! @parameter language | print the form in this language, when it has
+    "!                       its texts in it (t_translation): `de`, `fr-CH`
     CLASS-METHODS print
       IMPORTING
         data          TYPE REF TO zabaputil_if_util_pdf_data
+        language      TYPE clike OPTIONAL
       RETURNING
         VALUE(result) TYPE xstring.
+
+    "! A form in another language: every text that has a translation into
+    "! it (t_translation) is replaced, the others stay; language is the
+    "! one asked for. The texts of the sums a table prints without being
+    "! told (`Total`, `Subtotal`, `Carried forward`, `Brought forward`) are
+    "! translated like the others
+    "! @parameter val      | the form
+    "! @parameter language | `de`, `fr-CH` - not case-sensitive; without a
+    "!                       translation into `de-AT` those into `de` are taken
+    CLASS-METHODS translate
+      IMPORTING
+        val           TYPE ty_s_form
+        language      TYPE clike
+      RETURNING
+        VALUE(result) TYPE ty_s_form.
+
+    "! The texts of a form that can be translated, each once, in the order
+    "! they stand in the form - what a translator is given
+    CLASS-METHODS texts
+      IMPORTING
+        val           TYPE ty_s_form
+      RETURNING
+        VALUE(result) TYPE string_table.
 
     "! An instance of a data class with values for a preview: what the class
     "! leaves initial gets a sample value - a text its name, a number a
@@ -839,6 +889,21 @@ CLASS zabaputil_cl_util_pdf_form DEFINITION
       RETURNING
         VALUE(result) TYPE f.
 
+    "! The translation of a text; the text itself when it has none
+    CLASS-METHODS translated
+      IMPORTING
+        text          TYPE string
+        t_translation TYPE ty_t_translation
+      RETURNING
+        VALUE(result) TYPE string.
+
+    "! The texts of an area that can be translated, added to a list
+    CLASS-METHODS area_texts
+      IMPORTING
+        area   TYPE ty_s_area
+      CHANGING
+        result TYPE string_table.
+
     "! What a text is in the structure of a tagged form: a heading of the
     "! level of its bookmark, a paragraph without one
     CLASS-METHODS element_tag
@@ -902,10 +967,12 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
     DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
 
     IF data IS SUPPLIED.
-      lo_pdf = build( val  = val
-                      data = data ).
+      lo_pdf = build( val      = val
+                      data     = data
+                      language = language ).
     ELSE.
-      lo_pdf = build( val ).
+      lo_pdf = build( val      = val
+                      language = language ).
     ENDIF.
     result = lo_pdf->render( ).
 
@@ -920,6 +987,19 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
     DATA lv_footer    TYPE string.
 
     FIELD-SYMBOLS <data> TYPE any.
+
+    " in another language: the same form with its texts translated
+    IF language IS NOT INITIAL.
+      DATA(ls_translated) = translate( val      = val
+                                       language = language ).
+      IF data IS SUPPLIED.
+        result = build( val  = ls_translated
+                        data = data ).
+      ELSE.
+        result = build( ls_translated ).
+      ENDIF.
+      RETURN.
+    ENDIF.
 
     " without data the form prints its placeholders: the form itself
     " stands in, a structure that has none of the names
@@ -2586,8 +2666,188 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
 
   METHOD print.
 
-    result = render( val  = form_of( data )
-                     data = data ).
+    result = render( val      = form_of( data )
+                     data     = data
+                     language = language ).
+
+  ENDMETHOD.
+
+  METHOD translated.
+
+    result = text.
+    IF text IS INITIAL.
+      RETURN.
+    ENDIF.
+    LOOP AT t_translation ASSIGNING FIELD-SYMBOL(<translation>) WHERE text = text.
+      IF <translation>-translation IS NOT INITIAL.
+        result = <translation>-translation.
+      ENDIF.
+      RETURN.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+  METHOD translate.
+
+    DATA lt_translation TYPE ty_t_translation.
+
+    result = val.
+    DATA(lv_language) = to_lower( condense( CONV string( language ) ) ).
+    IF lv_language IS INITIAL.
+      RETURN.
+    ENDIF.
+    result-language = condense( CONV string( language ) ).
+
+    " the translations into the language - or, when it has none, into the
+    " language without its region
+    LOOP AT val-t_translation ASSIGNING FIELD-SYMBOL(<translation>).
+      IF to_lower( condense( <translation>-language ) ) = lv_language.
+        INSERT <translation> INTO TABLE lt_translation.
+      ENDIF.
+    ENDLOOP.
+    IF lt_translation IS INITIAL AND lv_language CS `-`.
+      lv_language = substring_before( val = lv_language
+                                      sub = `-` ).
+      LOOP AT val-t_translation ASSIGNING <translation>.
+        IF to_lower( condense( <translation>-language ) ) = lv_language.
+          INSERT <translation> INTO TABLE lt_translation.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+    IF lt_translation IS INITIAL.
+      RETURN.
+    ENDIF.
+
+    result-title = translated( text          = result-title
+                               t_translation = lt_translation ).
+    result-header = translated( text          = result-header
+                                t_translation = lt_translation ).
+    result-footer = translated( text          = result-footer
+                                t_translation = lt_translation ).
+    DO 4 TIMES.
+      CASE sy-index.
+        WHEN 1.
+          ASSIGN result-header_area TO FIELD-SYMBOL(<area>).
+        WHEN 2.
+          ASSIGN result-footer_area TO <area>.
+        WHEN 3.
+          ASSIGN result-header_first TO <area>.
+        WHEN 4.
+          ASSIGN result-footer_first TO <area>.
+      ENDCASE.
+      <area>-left = translated( text          = <area>-left
+                                t_translation = lt_translation ).
+      <area>-center = translated( text          = <area>-center
+                                  t_translation = lt_translation ).
+      <area>-right = translated( text          = <area>-right
+                                 t_translation = lt_translation ).
+    ENDDO.
+
+    LOOP AT result-t_element ASSIGNING FIELD-SYMBOL(<element>).
+      " the text of a barcode is what it encodes
+      IF <element>-type <> cs_type-barcode.
+        <element>-text = translated( text          = <element>-text
+                                     t_translation = lt_translation ).
+      ENDIF.
+      <element>-alt = translated( text          = <element>-alt
+                                  t_translation = lt_translation ).
+      IF <element>-type <> cs_type-table.
+        CONTINUE.
+      ENDIF.
+      LOOP AT <element>-t_column ASSIGNING FIELD-SYMBOL(<column>).
+        <column>-title = translated( text          = <column>-title
+                                     t_translation = lt_translation ).
+      ENDLOOP.
+      " the texts of the sums: what the form says, or what the table
+      " prints without being told - that only when it has a translation
+      DO 4 TIMES.
+        CASE sy-index.
+          WHEN 1.
+            ASSIGN <element>-options-total_text TO FIELD-SYMBOL(<text>).
+            DATA(lv_default) = `Total`.
+          WHEN 2.
+            ASSIGN <element>-options-subtotal_text TO <text>.
+            lv_default = `Subtotal`.
+          WHEN 3.
+            ASSIGN <element>-options-carry_text TO <text>.
+            lv_default = `Carried forward`.
+          WHEN 4.
+            ASSIGN <element>-options-brought_text TO <text>.
+            lv_default = `Brought forward`.
+        ENDCASE.
+        IF <text> IS NOT INITIAL.
+          <text> = translated( text          = <text>
+                               t_translation = lt_translation ).
+        ELSE.
+          DATA(lv_translated) = translated( text          = lv_default
+                                            t_translation = lt_translation ).
+          IF lv_translated <> lv_default.
+            <text> = lv_translated.
+          ENDIF.
+        ENDIF.
+      ENDDO.
+    ENDLOOP.
+
+  ENDMETHOD.
+
+  METHOD area_texts.
+
+    INSERT area-left INTO TABLE result.
+    INSERT area-center INTO TABLE result.
+    INSERT area-right INTO TABLE result.
+
+  ENDMETHOD.
+
+  METHOD texts.
+
+    DATA lt_text TYPE string_table.
+
+    INSERT val-title INTO TABLE lt_text.
+    INSERT val-header INTO TABLE lt_text.
+    INSERT val-footer INTO TABLE lt_text.
+    area_texts( EXPORTING area   = val-header_area
+                CHANGING  result = lt_text ).
+    area_texts( EXPORTING area   = val-footer_area
+                CHANGING  result = lt_text ).
+    area_texts( EXPORTING area   = val-header_first
+                CHANGING  result = lt_text ).
+    area_texts( EXPORTING area   = val-footer_first
+                CHANGING  result = lt_text ).
+
+    LOOP AT val-t_element ASSIGNING FIELD-SYMBOL(<element>).
+      IF <element>-type <> cs_type-barcode.
+        INSERT <element>-text INTO TABLE lt_text.
+      ENDIF.
+      INSERT <element>-alt INTO TABLE lt_text.
+      IF <element>-type <> cs_type-table.
+        CONTINUE.
+      ENDIF.
+      LOOP AT <element>-t_column ASSIGNING FIELD-SYMBOL(<column>).
+        INSERT <column>-title INTO TABLE lt_text.
+      ENDLOOP.
+      " the texts of the sums the table prints: the form's, or its own
+      IF <element>-options-t_sum IS NOT INITIAL.
+        INSERT COND string( WHEN <element>-options-total_text IS INITIAL
+                            THEN `Total` ELSE <element>-options-total_text ) INTO TABLE lt_text.
+        IF <element>-options-group IS NOT INITIAL.
+          INSERT COND string( WHEN <element>-options-subtotal_text IS INITIAL
+                              THEN `Subtotal` ELSE <element>-options-subtotal_text ) INTO TABLE lt_text.
+        ENDIF.
+        IF <element>-options-carry = abap_true.
+          INSERT COND string( WHEN <element>-options-carry_text IS INITIAL
+                              THEN `Carried forward` ELSE <element>-options-carry_text ) INTO TABLE lt_text.
+          INSERT COND string( WHEN <element>-options-brought_text IS INITIAL
+                              THEN `Brought forward` ELSE <element>-options-brought_text ) INTO TABLE lt_text.
+        ENDIF.
+      ENDIF.
+    ENDLOOP.
+
+    " each once, the empty ones not
+    LOOP AT lt_text INTO DATA(lv_text).
+      IF lv_text IS NOT INITIAL AND NOT line_exists( result[ table_line = lv_text ] ).
+        INSERT lv_text INTO TABLE result.
+      ENDIF.
+    ENDLOOP.
 
   ENDMETHOD.
 

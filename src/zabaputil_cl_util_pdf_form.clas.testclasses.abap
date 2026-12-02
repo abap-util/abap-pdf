@@ -143,6 +143,12 @@ CLASS ltcl_form DEFINITION FINAL
     METHODS barcode_readable_gs1    FOR TESTING.
     METHODS barcode_ean13_readable  FOR TESTING.
     METHODS placeholders_of_a_text  FOR TESTING.
+    METHODS translate_texts         FOR TESTING.
+    METHODS translate_language      FOR TESTING.
+    METHODS translate_sums          FOR TESTING.
+    METHODS translate_lists_texts   FOR TESTING.
+    METHODS translate_printed       FOR TESTING.
+    METHODS translate_as_text       FOR TESTING.
     METHODS pdfua_needs             FOR TESTING.
     METHODS pdfua_structure         FOR TESTING.
     METHODS pdfua_absolute          FOR TESTING.
@@ -2066,6 +2072,179 @@ CLASS ltcl_form IMPLEMENTATION.
     DATA(lv_text) = zabaputil_cl_util_pdf_form=>stringify( ms_form ).
     cl_abap_unit_assert=>assert_true( xsdbool( lv_text CS `<PDFUA>X</PDFUA><LANGUAGE>de-DE</LANGUAGE>` ) ).
     cl_abap_unit_assert=>assert_true( xsdbool( lv_text CS `<ALT>Logo</ALT>` ) ).
+    cl_abap_unit_assert=>assert_equals( exp = ms_form
+                                        act = zabaputil_cl_util_pdf_form=>parse( lv_text ) ).
+  ENDMETHOD.
+
+  METHOD translate_texts.
+    " every text that has a translation is replaced, with its placeholders;
+    " the others stay, and so does what a barcode encodes
+    ms_form-title = `Delivery note`.
+    ms_form-header = `Delivery note {NUMBER}`.
+    ms_form-footer = `Page {page}`.
+    ms_form-header_area-left = `Page {page}`.
+    ms_form-footer_first-right = `Thank you`.
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `Dear {NAME}` )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `Unknown` )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-barcode
+                                   text = `Thank you`
+                                   alt  = `Thank you` )
+                                 ( type     = zabaputil_cl_util_pdf_form=>cs_type-table
+                                   source   = `T_ITEMS`
+                                   t_column = VALUE #( ( name = `POS`  title = `Item` )
+                                                       ( name = `TEXT` title = `Text` ) ) ) ).
+    ms_form-t_translation = VALUE #( language = `de`
+                                     ( text = `Delivery note`          translation = `Lieferschein` )
+                                     ( text = `Delivery note {NUMBER}` translation = `Lieferschein {NUMBER}` )
+                                     ( text = `Page {page}`            translation = `Seite {page}` )
+                                     ( text = `Thank you`              translation = `Danke` )
+                                     ( text = `Dear {NAME}`            translation = `Hallo {NAME}` )
+                                     ( text = `Item`                   translation = `Pos.` )
+                                     " a translation that is empty yet
+                                     ( text = `Text`                   translation = `` )
+                                     language = `fr`
+                                     ( text = `Dear {NAME}`            translation = `Bonjour {NAME}` ) ).
+    DATA(ls_german) = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
+                                                        language = `de` ).
+    cl_abap_unit_assert=>assert_equals( exp = `de` act = ls_german-language ).
+    cl_abap_unit_assert=>assert_equals( exp = `Lieferschein` act = ls_german-title ).
+    cl_abap_unit_assert=>assert_equals( exp = `Lieferschein {NUMBER}` act = ls_german-header ).
+    cl_abap_unit_assert=>assert_equals( exp = `Seite {page}` act = ls_german-footer ).
+    cl_abap_unit_assert=>assert_equals( exp = `Seite {page}` act = ls_german-header_area-left ).
+    cl_abap_unit_assert=>assert_equals( exp = `Danke` act = ls_german-footer_first-right ).
+    cl_abap_unit_assert=>assert_equals( exp = `Hallo {NAME}` act = ls_german-t_element[ 1 ]-text ).
+    cl_abap_unit_assert=>assert_equals( exp = `Unknown` act = ls_german-t_element[ 2 ]-text ).
+    cl_abap_unit_assert=>assert_equals( exp = `Thank you` act = ls_german-t_element[ 3 ]-text ).
+    cl_abap_unit_assert=>assert_equals( exp = `Danke` act = ls_german-t_element[ 3 ]-alt ).
+    cl_abap_unit_assert=>assert_equals( exp = `Pos.` act = ls_german-t_element[ 4 ]-t_column[ 1 ]-title ).
+    cl_abap_unit_assert=>assert_equals( exp = `Text` act = ls_german-t_element[ 4 ]-t_column[ 2 ]-title ).
+    " the translations stay with the form: it can be translated again
+    DATA(ls_french) = zabaputil_cl_util_pdf_form=>translate( val      = ls_german
+                                                        language = `fr` ).
+    cl_abap_unit_assert=>assert_equals( exp = `Hallo {NAME}` act = ls_french-t_element[ 1 ]-text ).
+    ls_french = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
+                                                  language = `fr` ).
+    cl_abap_unit_assert=>assert_equals( exp = `Bonjour {NAME}` act = ls_french-t_element[ 1 ]-text ).
+    cl_abap_unit_assert=>assert_equals( exp = `Delivery note` act = ls_french-title ).
+  ENDMETHOD.
+
+  METHOD translate_language.
+    " not case-sensitive; a region without translations of its own takes
+    " those of its language; without a language the form is the form
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `Colour` ) ).
+    ms_form-t_translation = VALUE #( ( language = `de`    text = `Colour` translation = `Farbe` )
+                                     ( language = `en-US` text = `Colour` translation = `Color` ) ).
+    DATA(ls_form) = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
+                                                      language = `DE-at` ).
+    cl_abap_unit_assert=>assert_equals( exp = `Farbe` act = ls_form-t_element[ 1 ]-text ).
+    cl_abap_unit_assert=>assert_equals( exp = `DE-at` act = ls_form-language ).
+    ls_form = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
+                                                language = `en-us` ).
+    cl_abap_unit_assert=>assert_equals( exp = `Color` act = ls_form-t_element[ 1 ]-text ).
+    " en has none: en-US is no fallback for it
+    ls_form = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
+                                                language = `en` ).
+    cl_abap_unit_assert=>assert_equals( exp = `Colour` act = ls_form-t_element[ 1 ]-text ).
+    cl_abap_unit_assert=>assert_equals( exp = `en` act = ls_form-language ).
+    ms_form-language = `en-GB`.
+    cl_abap_unit_assert=>assert_equals( exp = ms_form
+                                        act = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
+                                                                                language = `` ) ).
+  ENDMETHOD.
+
+  METHOD translate_sums.
+    " the texts of the sums: the form's, or the ones a table prints
+    " without being told - those stay empty when they have no translation
+    ms_form-t_element = VALUE #( ( type     = zabaputil_cl_util_pdf_form=>cs_type-table
+                                   source   = `T_ITEMS`
+                                   t_column = VALUE #( ( name = `TEXT` ) ( name = `POS` ) )
+                                   options  = VALUE #( t_sum      = VALUE #( ( `POS` ) )
+                                                       carry      = abap_true
+                                                       carry_text = `To the next page` ) ) ).
+    ms_form-t_translation = VALUE #( language = `de`
+                                     ( text = `Total`            translation = `Summe` )
+                                     ( text = `To the next page` translation = `Übertrag` ) ).
+    DATA(ls_form) = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
+                                                      language = `de` ).
+    cl_abap_unit_assert=>assert_equals( exp = `Summe` act = ls_form-t_element[ 1 ]-options-total_text ).
+    cl_abap_unit_assert=>assert_equals( exp = `Übertrag` act = ls_form-t_element[ 1 ]-options-carry_text ).
+    cl_abap_unit_assert=>assert_initial( ls_form-t_element[ 1 ]-options-brought_text ).
+    cl_abap_unit_assert=>assert_initial( ls_form-t_element[ 1 ]-options-subtotal_text ).
+    " what a translator is given: the texts that are printed
+    cl_abap_unit_assert=>assert_equals(
+        exp = VALUE string_table( ( `Total` ) ( `To the next page` ) ( `Brought forward` ) )
+        act = zabaputil_cl_util_pdf_form=>texts( ms_form ) ).
+  ENDMETHOD.
+
+  METHOD translate_lists_texts.
+    " each text once, in the order of the form; no barcode, nothing empty
+    ms_form-title = `Note`.
+    ms_form-footer = `Page {page}`.
+    ms_form-header_area-right = `Note`.
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `Hello` )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-line )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-barcode
+                                   text = `4711` )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-image
+                                   alt  = `The logo` )
+                                 ( type     = zabaputil_cl_util_pdf_form=>cs_type-table
+                                   t_column = VALUE #( ( name = `POS` title = `Item` ) ( name = `TEXT` ) ) )
+                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `Hello` ) ).
+    cl_abap_unit_assert=>assert_equals(
+        exp = VALUE string_table( ( `Note` ) ( `Page {page}` ) ( `Hello` ) ( `The logo` ) ( `Item` ) )
+        act = zabaputil_cl_util_pdf_form=>texts( ms_form ) ).
+  ENDMETHOD.
+
+  METHOD translate_printed.
+    " asked for a language, a form is printed in it and says so
+    ms_form-language = `en`.
+    ms_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-text
+                                   text = `Dear {NAME}` ) ).
+    ms_form-t_translation = VALUE #( ( language = `de` text = `Dear {NAME}` translation = `Hallo {NAME}` ) ).
+    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( val      = ms_form
+                                                 data     = ms_data
+                                                 language = `de` ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = shown( pdf  = lo_pdf
+                                                     page = 1
+                                                     text = `Hallo Ada` ) ).
+    " without data: the placeholders, translated
+    lo_pdf = zabaputil_cl_util_pdf_form=>build( val      = ms_form
+                                           language = `de` ).
+    cl_abap_unit_assert=>assert_equals( exp = 1
+                                        act = shown( pdf  = lo_pdf
+                                                     page = 1
+                                                     text = `Hallo {NAME}` ) ).
+    DATA lv_hex TYPE string.
+    lv_hex = zabaputil_cl_util_pdf_form=>render( val      = ms_form
+                                            data     = ms_data
+                                            language = `de` ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Lang <6465>` ) ) ).
+    lv_hex = zabaputil_cl_util_pdf_form=>render( val  = ms_form
+                                            data = ms_data ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Lang <656E>` ) ) ).
+    " a data class: its form, in the language asked for - it has none
+    " in French, and is printed as it is
+    DATA(lo_demo) = NEW zabaputil_cl_util_pdf_demo( ).
+    lv_hex = zabaputil_cl_util_pdf_form=>print( data     = lo_demo
+                                           language = `fr` ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Lang <6672>` ) ) ).
+  ENDMETHOD.
+
+  METHOD translate_as_text.
+    " the translations are part of the text of a form
+    ms_form-t_translation = VALUE #( ( language    = `de`
+                                       text        = |Dear \{NAME\},\nthank you|
+                                       translation = |Hallo \{NAME\},\ndanke| ) ).
+    DATA(lv_text) = zabaputil_cl_util_pdf_form=>stringify( ms_form ).
+    cl_abap_unit_assert=>assert_true( xsdbool( lv_text CS
+        `<T_TRANSLATION><item><LANGUAGE>de</LANGUAGE><TEXT>Dear {NAME},&#10;thank you</TEXT>` &&
+        `<TRANSLATION>Hallo {NAME},&#10;danke</TRANSLATION></item></T_TRANSLATION>` ) ).
     cl_abap_unit_assert=>assert_equals( exp = ms_form
                                         act = zabaputil_cl_util_pdf_form=>parse( lv_text ) ).
   ENDMETHOD.
