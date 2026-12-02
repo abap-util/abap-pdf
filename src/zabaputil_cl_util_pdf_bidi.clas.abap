@@ -31,7 +31,7 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
         index TYPE i,
         text  TYPE string,
       END OF ty_s_piece.
-    TYPES ty_t_piece TYPE STANDARD TABLE OF ty_s_piece WITH EMPTY KEY.
+    TYPES ty_t_piece TYPE STANDARD TABLE OF ty_s_piece WITH DEFAULT KEY.
 
     "! Whether a text has Hebrew or Arabic in it - letters, their
     "! presentation forms, or a mark of the direction
@@ -134,7 +134,7 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
         "! of pieces( ): the text the character comes from
         origin   TYPE i,
       END OF ty_s_char.
-    TYPES ty_t_char TYPE STANDARD TABLE OF ty_s_char WITH EMPTY KEY.
+    TYPES ty_t_char TYPE STANDARD TABLE OF ty_s_char WITH DEFAULT KEY.
     TYPES:
       BEGIN OF ty_s_pair,
         first TYPE i,
@@ -151,7 +151,7 @@ CLASS zabaputil_cl_util_pdf_bidi DEFINITION
 
     CLASS-DATA gt_letter TYPE SORTED TABLE OF ty_s_letter WITH UNIQUE KEY code.
     CLASS-DATA gt_form   TYPE SORTED TABLE OF ty_s_form WITH UNIQUE KEY code.
-    CLASS-DATA gt_range  TYPE STANDARD TABLE OF ty_s_range WITH EMPTY KEY.
+    CLASS-DATA gt_range  TYPE STANDARD TABLE OF ty_s_range WITH DEFAULT KEY.
     CLASS-DATA gv_probe  TYPE string.
     CLASS-DATA gv_mark   TYPE string.
     CLASS-DATA gv_ready  TYPE abap_bool.
@@ -231,6 +231,13 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA ls_form   TYPE ty_s_form.
     DATA ls_range  TYPE ty_s_range.
     DATA lv_code   TYPE i.
+    DATA lv_letters TYPE string.
+    TYPES temp1 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_entry TYPE temp1.
+    DATA lv_entry LIKE LINE OF lt_entry.
+      DATA temp28 TYPE zabaputil_cl_util_pdf_bidi=>ty_s_form-second.
+    DATA lv_ranges TYPE string.
+    DATA lv_count TYPE i.
 
     IF gv_ready = abap_true.
       RETURN.
@@ -240,7 +247,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " the Arabic letters that have presentation forms: the letter, its
     " isolated form, how many forms follow one another there (Unicode
     " Character Database, the decompositions of FB50-FBFF and FE70-FEFC)
-    DATA(lv_letters) =
+    lv_letters =
              `0621FE801 0622FE812 0623FE832 0624FE852 0625FE872 0626FE894 0627FE8D2 0628FE8F4 0629FE932 062AFE954` &&
              ` 062BFE994 062CFE9D4 062DFEA14 062EFEA54 062FFEA92 0630FEAB2 0631FEAD2 0632FEAF2 0633FEB14 0634FEB54` &&
              ` 0635FEB94 0636FEBD4 0637FEC14 0638FEC54 0639FEC94 063AFECD4 0641FED14 0642FED54 0643FED94 0644FEDD4` &&
@@ -249,8 +256,8 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
              ` 068EFB862 0691FB8C2 0698FB8A2 06A4FB6A4 06A6FB6E4 06A9FB8E4 06ADFBD34 06AFFB924 06B1FB9A4 06B3FB964` &&
              ` 06BAFB9E2 06BBFBA04 06BEFBAA4 06C0FBA42 06C1FBA64 06C5FBE02 06C6FBD92 06C7FBD72 06C8FBDB2 06C9FBE22` &&
              ` 06CBFBDE2 06CCFBFC4 06D0FBE44 06D2FBAE2 06D3FBB02`.
-    SPLIT lv_letters AT ` ` INTO TABLE DATA(lt_entry).
-    LOOP AT lt_entry INTO DATA(lv_entry).
+    SPLIT lv_letters AT ` ` INTO TABLE lt_entry.
+    LOOP AT lt_entry INTO lv_entry.
       ls_letter-code = hex_number( substring( val = lv_entry
                                               len = 4 ) ).
       ls_letter-isolated = hex_number( substring( val = lv_entry
@@ -271,11 +278,17 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     ls_form-letter = c_lam.
     DO 8 TIMES.
       ls_form-code = 65269 + sy-index - 1.
-      ls_form-second = SWITCH #( ( sy-index - 1 ) DIV 2
-                                 WHEN 0 THEN 1570
-                                 WHEN 1 THEN 1571
-                                 WHEN 2 THEN 1573
-                                 ELSE 1575 ).
+      CASE ( sy-index - 1 ) DIV 2.
+        WHEN 0.
+          temp28 = 1570.
+        WHEN 1.
+          temp28 = 1571.
+        WHEN 2.
+          temp28 = 1573.
+        WHEN OTHERS.
+          temp28 = 1575.
+      ENDCASE.
+      ls_form-second = temp28.
       INSERT ls_form INTO TABLE gt_form.
     ENDDO.
 
@@ -283,7 +296,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " punctuation and symbols of U+2000-2BFF and U+3000-303F and of
     " U+FB00-FFFF: first, last, class - what is not listed is a letter
     " from left to right (Unicode Character Database, Bidi_Class)
-    DATA(lv_ranges) =
+    lv_ranges =
              `00000008B 0009000DW 000E001BB 001C0020W 00210022O 00230025T 0026002AO 002B002BS 002C002CC 002D002DS` &&
              ` 002E002FC 00300039E 003A003AC 003B0040O 005B0060O 007B007EO 007F0084B 00850085W 0086009FB 00A000A0C` &&
              ` 00A100A1O 00A200A5T 00A600A9O 00AB00ACO 00AD00ADB 00AE00AFO 00B000B1T 00B200B3E 00B400B4O 00B600B8O` &&
@@ -345,7 +358,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     INSERT c_rlm INTO TABLE lt_code.
     " a system whose code page has no Hebrew and no Arabic cannot hold
     " these characters: there no text is one from right to left
-    DATA(lv_count) = lines( lt_code ).
+    lv_count = lines( lt_code ).
     TRY.
         gv_probe = text_of( lt_code ).
         CLEAR lt_code.
@@ -380,7 +393,8 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
 
     " in UTF-8: one byte up to 7F, two up to 7FF, three up to FFFF, four;
     " collected in hex and converted once
-    LOOP AT codes INTO DATA(lv_code).
+    DATA lv_code LIKE LINE OF codes.
+    LOOP AT codes INTO lv_code.
       IF lv_code < 128.
         lv_x = lv_code.
         lv_hex = lv_x.
@@ -422,9 +436,11 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD has_rtl.
+    DATA temp1 TYPE xsdboolean.
 
     init( ).
-    result = xsdbool( val CA gv_probe ).
+    temp1 = boolc( val CA gv_probe ).
+    result = temp1.
 
   ENDMETHOD.
 
@@ -433,6 +449,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA lv_low  TYPE i VALUE 1.
     DATA lv_high TYPE i.
     DATA lv_mid  TYPE i.
+      FIELD-SYMBOLS <range> TYPE zabaputil_cl_util_pdf_bidi=>ty_s_range.
 
     result = `L`.
     " a Latin letter, without looking
@@ -442,7 +459,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     lv_high = lines( gt_range ).
     WHILE lv_low <= lv_high.
       lv_mid = ( lv_low + lv_high ) DIV 2.
-      ASSIGN gt_range[ lv_mid ] TO FIELD-SYMBOL(<range>).
+      READ TABLE gt_range INDEX lv_mid ASSIGNING <range>.
       IF code < <range>-low.
         lv_high = lv_mid - 1.
       ELSEIF code > <range>-high.
@@ -456,12 +473,16 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD is_rtl.
+    DATA temp29 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA lv_code LIKE LINE OF temp29.
+      DATA lv_class TYPE zabaputil_cl_util_pdf_bidi=>ty_class.
 
     IF has_rtl( val ) = abap_false.
       RETURN.
     ENDIF.
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO DATA(lv_code).
-      DATA(lv_class) = class_of( lv_code ).
+    temp29 = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    LOOP AT temp29 INTO lv_code.
+      lv_class = class_of( lv_code ).
       IF lv_class = `R` OR lv_class = `A`.
         result = abap_true.
         RETURN.
@@ -473,6 +494,9 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD joining.
+    FIELD-SYMBOLS <letter> TYPE zabaputil_cl_util_pdf_bidi=>ty_s_letter.
+      DATA temp30 TYPE zabaputil_cl_util_pdf_bidi=>ty_class.
+    DATA lv_class TYPE zabaputil_cl_util_pdf_bidi=>ty_class.
 
     result = `U`.
     IF code = c_tatweel OR code = c_zwj.
@@ -481,15 +505,20 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     ELSEIF code = c_zwnj OR code < 1536.
       RETURN.
     ENDIF.
-    ASSIGN gt_letter[ code = code ] TO FIELD-SYMBOL(<letter>).
+    READ TABLE gt_letter WITH KEY code = code ASSIGNING <letter>.
     IF <letter> IS ASSIGNED.
-      result = SWITCH #( <letter>-forms
-                         WHEN 4 THEN `D`
-                         WHEN 2 THEN `R`
-                         ELSE `U` ).
+      CASE <letter>-forms.
+        WHEN 4.
+          temp30 = `D`.
+        WHEN 2.
+          temp30 = `R`.
+        WHEN OTHERS.
+          temp30 = `U`.
+      ENDCASE.
+      result = temp30.
       RETURN.
     ENDIF.
-    DATA(lv_class) = class_of( code ).
+    lv_class = class_of( code ).
     IF lv_class = `M` OR lv_class = `B`.
       result = `T`.
     ENDIF.
@@ -498,40 +527,88 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
 
   METHOD lam_alef.
 
-    result = SWITCH #( alef
-                       WHEN 1570 THEN 65269
-                       WHEN 1571 THEN 65271
-                       WHEN 1573 THEN 65273
-                       WHEN 1575 THEN 65275
-                       ELSE 0 ).
+    DATA temp31 TYPE i.
+    CASE alef.
+      WHEN 1570.
+        temp31 = 65269.
+      WHEN 1571.
+        temp31 = 65271.
+      WHEN 1573.
+        temp31 = 65273.
+      WHEN 1575.
+        temp31 = 65275.
+      WHEN OTHERS.
+        temp31 = 0.
+    ENDCASE.
+    result = temp31.
 
   ENDMETHOD.
 
   METHOD shape.
 
-    DATA lt_join   TYPE STANDARD TABLE OF ty_class WITH EMPTY KEY.
+    TYPES temp2 TYPE STANDARD TABLE OF ty_class WITH DEFAULT KEY.
+DATA lt_join   TYPE temp2.
     DATA lt_result TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
     DATA lv_index  TYPE i.
     DATA lv_other  TYPE i.
     DATA lv_before TYPE abap_bool.
     DATA lv_after  TYPE abap_bool.
     DATA lv_form   TYPE i.
+    DATA lt_code TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA lv_count TYPE i.
+    DATA lv_code LIKE LINE OF lt_code.
+      FIELD-SYMBOLS <temp32> LIKE LINE OF lt_code.
+      DATA temp33 LIKE sy-tabix.
+      DATA lv_join LIKE LINE OF lt_join.
+      FIELD-SYMBOLS <temp4> LIKE LINE OF lt_join.
+      DATA temp5 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp34> LIKE LINE OF lt_join.
+        DATA temp35 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp36> LIKE LINE OF lt_join.
+          DATA temp37 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp6> LIKE LINE OF lt_join.
+          DATA temp7 LIKE sy-tabix.
+          DATA temp3 TYPE xsdboolean.
+        FIELD-SYMBOLS <temp38> LIKE LINE OF lt_code.
+        DATA temp39 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp40> LIKE LINE OF lt_join.
+          DATA temp41 LIKE sy-tabix.
+            FIELD-SYMBOLS <temp42> LIKE LINE OF lt_join.
+            DATA temp43 LIKE sy-tabix.
+            FIELD-SYMBOLS <temp8> LIKE LINE OF lt_join.
+            DATA temp9 LIKE sy-tabix.
+            FIELD-SYMBOLS <temp5> LIKE LINE OF lt_join.
+            DATA temp6 LIKE sy-tabix.
+            DATA temp4 TYPE xsdboolean.
+      FIELD-SYMBOLS <letter> TYPE zabaputil_cl_util_pdf_bidi=>ty_s_letter.
 
     result = val.
     IF has_rtl( val ) = abap_false.
       RETURN.
     ENDIF.
 
-    DATA(lt_code) = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
-    DATA(lv_count) = lines( lt_code ).
-    LOOP AT lt_code INTO DATA(lv_code).
+    lt_code = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    lv_count = lines( lt_code ).
+    LOOP AT lt_code INTO lv_code.
       INSERT joining( lv_code ) INTO TABLE lt_join.
     ENDLOOP.
 
     lv_index = 1.
     WHILE lv_index <= lv_count.
-      lv_code = lt_code[ lv_index ].
-      DATA(lv_join) = lt_join[ lv_index ].
+      temp33 = sy-tabix.
+      READ TABLE lt_code INDEX lv_index ASSIGNING <temp32>.
+      sy-tabix = temp33.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_code = <temp32>.
+      temp5 = sy-tabix.
+      READ TABLE lt_join INDEX lv_index ASSIGNING <temp4>.
+      sy-tabix = temp5.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_join = <temp4>.
       IF lv_join <> `D` AND lv_join <> `R`.
         INSERT lv_code INTO TABLE lt_result.
         lv_index = lv_index + 1.
@@ -543,8 +620,27 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       lv_before = abap_false.
       lv_other = lv_index - 1.
       WHILE lv_other >= 1.
-        IF lt_join[ lv_other ] <> `T`.
-          lv_before = xsdbool( lt_join[ lv_other ] = `D` OR lt_join[ lv_other ] = `C` ).
+        temp35 = sy-tabix.
+        READ TABLE lt_join INDEX lv_other ASSIGNING <temp34>.
+        sy-tabix = temp35.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        IF <temp34> <> `T`.
+          temp37 = sy-tabix.
+          READ TABLE lt_join INDEX lv_other ASSIGNING <temp36>.
+          sy-tabix = temp37.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp7 = sy-tabix.
+          READ TABLE lt_join INDEX lv_other ASSIGNING <temp6>.
+          sy-tabix = temp7.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp3 = boolc( <temp36> = `D` OR <temp6> = `C` ).
+          lv_before = temp3.
           EXIT.
         ENDIF.
         lv_other = lv_other - 1.
@@ -552,7 +648,13 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
 
       " lam and the alef right behind it are one glyph
       IF lv_code = c_lam AND lv_index < lv_count.
-        lv_form = lam_alef( lt_code[ lv_index + 1 ] ).
+        temp39 = sy-tabix.
+        READ TABLE lt_code INDEX lv_index + 1 ASSIGNING <temp38>.
+        sy-tabix = temp39.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_form = lam_alef( <temp38> ).
         IF lv_form > 0.
           IF lv_before = abap_true.
             lv_form = lv_form + 1.
@@ -569,8 +671,33 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       IF lv_join = `D`.
         lv_other = lv_index + 1.
         WHILE lv_other <= lv_count.
-          IF lt_join[ lv_other ] <> `T`.
-            lv_after = xsdbool( lt_join[ lv_other ] = `D` OR lt_join[ lv_other ] = `R` OR lt_join[ lv_other ] = `C` ).
+          temp41 = sy-tabix.
+          READ TABLE lt_join INDEX lv_other ASSIGNING <temp40>.
+          sy-tabix = temp41.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          IF <temp40> <> `T`.
+            temp43 = sy-tabix.
+            READ TABLE lt_join INDEX lv_other ASSIGNING <temp42>.
+            sy-tabix = temp43.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            temp9 = sy-tabix.
+            READ TABLE lt_join INDEX lv_other ASSIGNING <temp8>.
+            sy-tabix = temp9.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            temp6 = sy-tabix.
+            READ TABLE lt_join INDEX lv_other ASSIGNING <temp5>.
+            sy-tabix = temp6.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            temp4 = boolc( <temp42> = `D` OR <temp8> = `R` OR <temp5> = `C` ).
+            lv_after = temp4.
             EXIT.
           ENDIF.
           lv_other = lv_other + 1.
@@ -578,7 +705,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       ENDIF.
 
       " isolated, final, initial, medial - in the order of the block
-      ASSIGN gt_letter[ code = lv_code ] TO FIELD-SYMBOL(<letter>).
+      READ TABLE gt_letter WITH KEY code = lv_code ASSIGNING <letter>.
       lv_form = <letter>-isolated.
       IF lv_before = abap_true AND lv_after = abap_true.
         lv_form = lv_form + 3.
@@ -600,18 +727,21 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA lt_result TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
 
     FIELD-SYMBOLS <form> TYPE ty_s_form.
+    DATA temp44 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA lv_code LIKE LINE OF temp44.
 
     result = val.
     IF has_rtl( val ) = abap_false.
       RETURN.
     ENDIF.
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO DATA(lv_code).
+    temp44 = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    LOOP AT temp44 INTO lv_code.
       IF lv_code = c_lrm OR lv_code = c_rlm OR lv_code = c_alm.
         CONTINUE.
       ENDIF.
       IF lv_code >= 64336.
         UNASSIGN <form>.
-        ASSIGN gt_form[ code = lv_code ] TO <form>.
+        READ TABLE gt_form WITH KEY code = lv_code ASSIGNING <form>.
         IF <form> IS ASSIGNED.
           INSERT <form>-letter INTO TABLE lt_result.
           IF <form>-second > 0.
@@ -628,30 +758,66 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
 
   METHOD mirrored.
 
-    result = SWITCH #( code
-                       WHEN 40 THEN 41
-                       WHEN 41 THEN 40
-                       WHEN 60 THEN 62
-                       WHEN 62 THEN 60
-                       WHEN 91 THEN 93
-                       WHEN 93 THEN 91
-                       WHEN 123 THEN 125
-                       WHEN 125 THEN 123
-                       WHEN 171 THEN 187
-                       WHEN 187 THEN 171
-                       WHEN 8249 THEN 8250
-                       WHEN 8250 THEN 8249
-                       ELSE code ).
+    DATA temp45 TYPE i.
+    CASE code.
+      WHEN 40.
+        temp45 = 41.
+      WHEN 41.
+        temp45 = 40.
+      WHEN 60.
+        temp45 = 62.
+      WHEN 62.
+        temp45 = 60.
+      WHEN 91.
+        temp45 = 93.
+      WHEN 93.
+        temp45 = 91.
+      WHEN 123.
+        temp45 = 125.
+      WHEN 125.
+        temp45 = 123.
+      WHEN 171.
+        temp45 = 187.
+      WHEN 187.
+        temp45 = 171.
+      WHEN 8249.
+        temp45 = 8250.
+      WHEN 8250.
+        temp45 = 8249.
+      WHEN OTHERS.
+        temp45 = code.
+    ENDCASE.
+    result = temp45.
 
   ENDMETHOD.
 
   METHOD turn.
 
-    DATA(lv_low) = first.
-    DATA(lv_high) = last.
+    DATA lv_low LIKE first.
+    DATA lv_high LIKE last.
+      DATA ls_low LIKE LINE OF chars.
+      FIELD-SYMBOLS <temp10> LIKE LINE OF chars.
+      DATA temp11 LIKE sy-tabix.
+      DATA ls_high LIKE LINE OF chars.
+      FIELD-SYMBOLS <temp12> LIKE LINE OF chars.
+      DATA temp13 LIKE sy-tabix.
+    lv_low = first.
+    lv_high = last.
     WHILE lv_low < lv_high.
-      DATA(ls_low) = chars[ lv_low ].
-      DATA(ls_high) = chars[ lv_high ].
+      temp11 = sy-tabix.
+      READ TABLE chars INDEX lv_low ASSIGNING <temp10>.
+      sy-tabix = temp11.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      ls_low = <temp10>.
+      temp13 = sy-tabix.
+      READ TABLE chars INDEX lv_high ASSIGNING <temp12>.
+      sy-tabix = temp13.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      ls_high = <temp12>.
       MODIFY chars FROM ls_high INDEX lv_low.
       MODIFY chars FROM ls_low INDEX lv_high.
       lv_low = lv_low + 1.
@@ -665,13 +831,17 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA lt_char   TYPE ty_t_char.
     DATA ls_char   TYPE ty_s_char.
     DATA lt_result TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA temp46 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA lv_code LIKE LINE OF temp46.
+    FIELD-SYMBOLS <char> LIKE LINE OF lt_char.
 
     result = val.
     IF has_rtl( val ) = abap_false.
       RETURN.
     ENDIF.
 
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO DATA(lv_code).
+    temp46 = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    LOOP AT temp46 INTO lv_code.
       ls_char-code = lv_code.
       ls_char-class = class_of( lv_code ).
       ls_char-original = ls_char-class.
@@ -679,7 +849,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     ENDLOOP.
     reorder( CHANGING chars = lt_char ).
 
-    LOOP AT lt_char ASSIGNING FIELD-SYMBOL(<char>).
+    LOOP AT lt_char ASSIGNING <char>.
       IF <char>-original = `B` OR <char>-code = c_lrm OR <char>-code = c_rlm OR <char>-code = c_alm.
         CONTINUE.
       ENDIF.
@@ -697,13 +867,19 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA ls_piece TYPE ty_s_piece.
     DATA lv_rtl   TYPE abap_bool.
 
-    LOOP AT texts INTO DATA(lv_text).
+    DATA lv_text LIKE LINE OF texts.
+      DATA temp47 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+      DATA lv_code LIKE LINE OF temp47.
+          DATA temp48 TYPE zabaputil_cl_util_pdf_bidi=>ty_s_piece.
+    FIELD-SYMBOLS <char> LIKE LINE OF lt_char.
+    LOOP AT texts INTO lv_text.
       ls_char-origin = sy-tabix.
       IF has_rtl( lv_text ) = abap_true.
         lv_rtl = abap_true.
         lv_text = shape( lv_text ).
       ENDIF.
-      LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( lv_text ) INTO DATA(lv_code).
+      temp47 = zabaputil_cl_util_pdf_context=>c_get_codepoints( lv_text ).
+      LOOP AT temp47 INTO lv_code.
         ls_char-code = lv_code.
         ls_char-class = class_of( lv_code ).
         ls_char-original = ls_char-class.
@@ -715,8 +891,10 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     IF lv_rtl = abap_false.
       LOOP AT texts INTO lv_text.
         IF lv_text IS NOT INITIAL.
-          INSERT VALUE #( index = sy-tabix
-                          text  = lv_text ) INTO TABLE result.
+          CLEAR temp48.
+          temp48-index = sy-tabix.
+          temp48-text = lv_text.
+          INSERT temp48 INTO TABLE result.
         ENDIF.
       ENDLOOP.
       RETURN.
@@ -725,7 +903,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     reorder( CHANGING chars = lt_char ).
 
     " what stands side by side and comes from one text is one piece
-    LOOP AT lt_char ASSIGNING FIELD-SYMBOL(<char>).
+    LOOP AT lt_char ASSIGNING <char>.
       IF <char>-original = `B` OR <char>-code = c_lrm OR <char>-code = c_rlm OR <char>-code = c_alm.
         CONTINUE.
       ENDIF.
@@ -756,13 +934,45 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     DATA lv_end    TYPE i.
     DATA lv_max    TYPE i.
     DATA lv_level  TYPE i.
-    DATA lt_open   TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    TYPES temp3 TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+DATA lt_open   TYPE temp3.
     DATA ls_pair   TYPE ty_s_pair.
-    DATA lt_pair   TYPE STANDARD TABLE OF ty_s_pair WITH EMPTY KEY.
+    TYPES temp4 TYPE STANDARD TABLE OF ty_s_pair WITH DEFAULT KEY.
+DATA lt_pair   TYPE temp4.
 
     FIELD-SYMBOLS <char> TYPE ty_s_char.
 
-    DATA(lv_count) = lines( chars ).
+    DATA lv_count TYPE i.
+    DATA temp49 TYPE zabaputil_cl_util_pdf_bidi=>ty_class.
+      FIELD-SYMBOLS <temp50> LIKE LINE OF chars.
+      DATA temp51 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp52> LIKE LINE OF chars.
+      DATA temp53 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp54> LIKE LINE OF chars.
+      DATA temp55 LIKE sy-tabix.
+            FIELD-SYMBOLS <temp56> LIKE LINE OF lt_open.
+            DATA temp57 LIKE sy-tabix.
+            FIELD-SYMBOLS <temp58> LIKE LINE OF chars.
+            DATA temp59 LIKE sy-tabix.
+      DATA lv_same LIKE abap_false.
+      DATA lv_opposite LIKE abap_false.
+        FIELD-SYMBOLS <temp60> LIKE LINE OF chars.
+        DATA temp61 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp62> LIKE LINE OF chars.
+          DATA temp63 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp64> LIKE LINE OF chars.
+        DATA temp65 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp66> LIKE LINE OF chars.
+        DATA temp67 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp68> LIKE LINE OF chars.
+        DATA temp69 LIKE sy-tabix.
+        DATA temp70 TYPE zabaputil_cl_util_pdf_bidi=>ty_s_char-level.
+        DATA temp71 TYPE zabaputil_cl_util_pdf_bidi=>ty_s_char-level.
+        FIELD-SYMBOLS <temp72> LIKE LINE OF chars.
+        DATA temp73 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp74> LIKE LINE OF chars.
+          DATA temp75 LIKE sy-tabix.
+    lv_count = lines( chars ).
 
     " the direction of the line: that of its first strong character (P2, P3)
     LOOP AT chars ASSIGNING <char> WHERE class = `L` OR class = `R` OR class = `A`.
@@ -771,7 +981,12 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       ENDIF.
       EXIT.
     ENDLOOP.
-    lv_sos = COND #( WHEN lv_base = 1 THEN `R` ELSE `L` ).
+    IF lv_base = 1.
+      temp49 = `R`.
+    ELSE.
+      temp49 = `L`.
+    ENDIF.
+    lv_sos = temp49.
 
     " W1: a mark is what stands before it - and so is what has no width
     lv_prev = lv_sos.
@@ -800,9 +1015,21 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " W4: one separator between two numbers of a kind belongs to them
     lv_index = 2.
     WHILE lv_index < lv_count.
-      ASSIGN chars[ lv_index ] TO <char>.
-      lv_left = chars[ lv_index - 1 ]-class.
-      lv_right = chars[ lv_index + 1 ]-class.
+      READ TABLE chars INDEX lv_index ASSIGNING <char>.
+      temp51 = sy-tabix.
+      READ TABLE chars INDEX lv_index - 1 ASSIGNING <temp50>.
+      sy-tabix = temp51.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_left = <temp50>-class.
+      temp53 = sy-tabix.
+      READ TABLE chars INDEX lv_index + 1 ASSIGNING <temp52>.
+      sy-tabix = temp53.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_right = <temp52>-class.
       IF lv_left = lv_right.
         IF ( <char>-class = `S` OR <char>-class = `C` ) AND lv_left = `E`.
           <char>-class = `E`.
@@ -822,8 +1049,16 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     ENDLOOP.
     lv_index = lv_count - 1.
     WHILE lv_index >= 1.
-      ASSIGN chars[ lv_index ] TO <char>.
-      IF <char>-class = `T` AND chars[ lv_index + 1 ]-class = `E`.
+      READ TABLE chars INDEX lv_index ASSIGNING <char>.
+      IF <char>-class = `T`.
+        temp55 = sy-tabix.
+        READ TABLE chars INDEX lv_index + 1 ASSIGNING <temp54>.
+        sy-tabix = temp55.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+      ENDIF.
+      IF <char>-class = `T` AND <temp54>-class = `E`.
         <char>-class = `E`.
       ENDIF.
       lv_index = lv_index - 1.
@@ -857,8 +1092,20 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
           " opened inside of that pair has no partner
           lv_end = lines( lt_open ).
           WHILE lv_end >= 1.
-            ls_pair-first = lt_open[ lv_end ].
-            IF mirrored( chars[ ls_pair-first ]-code ) = <char>-code.
+            temp57 = sy-tabix.
+            READ TABLE lt_open INDEX lv_end ASSIGNING <temp56>.
+            sy-tabix = temp57.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            ls_pair-first = <temp56>.
+            temp59 = sy-tabix.
+            READ TABLE chars INDEX ls_pair-first ASSIGNING <temp58>.
+            sy-tabix = temp59.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            IF mirrored( <temp58>-code ) = <char>-code.
               ls_pair-last = lv_index.
               INSERT ls_pair INTO TABLE lt_pair.
               DELETE lt_open FROM lv_end.
@@ -870,11 +1117,17 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     ENDLOOP.
     SORT lt_pair BY first ASCENDING.
     LOOP AT lt_pair INTO ls_pair.
-      DATA(lv_same) = abap_false.
-      DATA(lv_opposite) = abap_false.
+      lv_same = abap_false.
+      lv_opposite = abap_false.
       lv_index = ls_pair-first + 1.
       WHILE lv_index < ls_pair-last.
-        lv_left = chars[ lv_index ]-class.
+        temp61 = sy-tabix.
+        READ TABLE chars INDEX lv_index ASSIGNING <temp60>.
+        sy-tabix = temp61.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_left = <temp60>-class.
         IF lv_left = `E` OR lv_left = `N`.
           lv_left = `R`.
         ENDIF.
@@ -895,7 +1148,13 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
         " when the text before them does
         lv_index = ls_pair-first - 1.
         WHILE lv_index >= 1.
-          lv_left = chars[ lv_index ]-class.
+          temp63 = sy-tabix.
+          READ TABLE chars INDEX lv_index ASSIGNING <temp62>.
+          sy-tabix = temp63.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_left = <temp62>-class.
           IF lv_left = `E` OR lv_left = `N`.
             lv_left = `R`.
           ENDIF.
@@ -906,9 +1165,9 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
           lv_index = lv_index - 1.
         ENDWHILE.
       ENDIF.
-      ASSIGN chars[ ls_pair-first ] TO <char>.
+      READ TABLE chars INDEX ls_pair-first ASSIGNING <char>.
       <char>-class = lv_right.
-      ASSIGN chars[ ls_pair-last ] TO <char>.
+      READ TABLE chars INDEX ls_pair-last ASSIGNING <char>.
       <char>-class = lv_right.
     ENDLOOP.
 
@@ -916,14 +1175,20 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " counts as right to left -, the others the direction of the line
     lv_index = 1.
     WHILE lv_index <= lv_count.
-      ASSIGN chars[ lv_index ] TO <char>.
+      READ TABLE chars INDEX lv_index ASSIGNING <char>.
       IF <char>-class <> `O` AND <char>-class <> `W`.
         lv_index = lv_index + 1.
         CONTINUE.
       ENDIF.
       lv_end = lv_index.
       WHILE lv_end < lv_count.
-        lv_right = chars[ lv_end + 1 ]-class.
+        temp65 = sy-tabix.
+        READ TABLE chars INDEX lv_end + 1 ASSIGNING <temp64>.
+        sy-tabix = temp65.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_right = <temp64>-class.
         IF lv_right <> `O` AND lv_right <> `W`.
           EXIT.
         ENDIF.
@@ -931,11 +1196,23 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
       ENDWHILE.
       lv_left = lv_sos.
       IF lv_index > 1.
-        lv_left = chars[ lv_index - 1 ]-class.
+        temp67 = sy-tabix.
+        READ TABLE chars INDEX lv_index - 1 ASSIGNING <temp66>.
+        sy-tabix = temp67.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_left = <temp66>-class.
       ENDIF.
       lv_right = lv_sos.
       IF lv_end < lv_count.
-        lv_right = chars[ lv_end + 1 ]-class.
+        temp69 = sy-tabix.
+        READ TABLE chars INDEX lv_end + 1 ASSIGNING <temp68>.
+        sy-tabix = temp69.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_right = <temp68>-class.
       ENDIF.
       IF lv_left = `E` OR lv_left = `N`.
         lv_left = `R`.
@@ -947,7 +1224,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
         lv_left = lv_sos.
       ENDIF.
       WHILE lv_index <= lv_end.
-        ASSIGN chars[ lv_index ] TO <char>.
+        READ TABLE chars INDEX lv_index ASSIGNING <char>.
         <char>-class = lv_left.
         lv_index = lv_index + 1.
       ENDWHILE.
@@ -956,14 +1233,23 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " I1, I2: the levels - even from left to right, odd from right to left
     LOOP AT chars ASSIGNING <char>.
       IF lv_base = 0.
-        <char>-level = SWITCH #( <char>-class
-                                 WHEN `L` THEN 0
-                                 WHEN `R` THEN 1
-                                 ELSE 2 ).
+        CASE <char>-class.
+          WHEN `L`.
+            temp70 = 0.
+          WHEN `R`.
+            temp70 = 1.
+          WHEN OTHERS.
+            temp70 = 2.
+        ENDCASE.
+        <char>-level = temp70.
       ELSE.
-        <char>-level = SWITCH #( <char>-class
-                                 WHEN `R` THEN 1
-                                 ELSE 2 ).
+        CASE <char>-class.
+          WHEN `R`.
+            temp71 = 1.
+          WHEN OTHERS.
+            temp71 = 2.
+        ENDCASE.
+        <char>-level = temp71.
       ENDIF.
       IF <char>-level > lv_max.
         lv_max = <char>-level.
@@ -972,7 +1258,7 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " L1: the blanks at the end of the line have the direction of the line
     lv_index = lv_count.
     WHILE lv_index >= 1.
-      ASSIGN chars[ lv_index ] TO <char>.
+      READ TABLE chars INDEX lv_index ASSIGNING <char>.
       IF <char>-original <> `W` AND <char>-original <> `B`.
         EXIT.
       ENDIF.
@@ -992,13 +1278,25 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     WHILE lv_level >= 1.
       lv_index = 1.
       WHILE lv_index <= lv_count.
-        IF chars[ lv_index ]-level < lv_level.
+        temp73 = sy-tabix.
+        READ TABLE chars INDEX lv_index ASSIGNING <temp72>.
+        sy-tabix = temp73.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        IF <temp72>-level < lv_level.
           lv_index = lv_index + 1.
           CONTINUE.
         ENDIF.
         lv_end = lv_index.
         WHILE lv_end < lv_count.
-          IF chars[ lv_end + 1 ]-level < lv_level.
+          temp75 = sy-tabix.
+          READ TABLE chars INDEX lv_end + 1 ASSIGNING <temp74>.
+          sy-tabix = temp75.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          IF <temp74>-level < lv_level.
             EXIT.
           ENDIF.
           lv_end = lv_end + 1.
@@ -1015,21 +1313,21 @@ CLASS zabaputil_cl_util_pdf_bidi IMPLEMENTATION.
     " of no width is drawn after the one it belongs to
     lv_index = 1.
     WHILE lv_index <= lv_count.
-      ASSIGN chars[ lv_index ] TO <char>.
+      READ TABLE chars INDEX lv_index ASSIGNING <char>.
       IF <char>-original <> `M` OR <char>-level MOD 2 = 0.
         lv_index = lv_index + 1.
         CONTINUE.
       ENDIF.
       lv_end = lv_index.
       WHILE lv_end <= lv_count.
-        ASSIGN chars[ lv_end ] TO <char>.
+        READ TABLE chars INDEX lv_end ASSIGNING <char>.
         IF <char>-original <> `M` OR <char>-level MOD 2 = 0.
           EXIT.
         ENDIF.
         lv_end = lv_end + 1.
       ENDWHILE.
       IF lv_end <= lv_count.
-        ASSIGN chars[ lv_end ] TO <char>.
+        READ TABLE chars INDEX lv_end ASSIGNING <char>.
         IF <char>-level MOD 2 = 1.
           turn( EXPORTING first = lv_index
                           last  = lv_end

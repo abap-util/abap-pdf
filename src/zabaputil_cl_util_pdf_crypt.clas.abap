@@ -92,7 +92,7 @@ CLASS zabaputil_cl_util_pdf_crypt DEFINITION
 
   PRIVATE SECTION.
 
-    TYPES ty_t_int TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    TYPES ty_t_int TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
 
     DATA mv_key TYPE xstring.
     DATA mv_o   TYPE xstring.
@@ -168,6 +168,10 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     DATA lv_i TYPE i.
     DATA lv_j TYPE i.
     DATA lv_hex TYPE string.
+        DATA temp8 LIKE LINE OF gt_xor.
+    DATA lv_sbox TYPE xstring.
+        FIELD-SYMBOLS <temp9> LIKE LINE OF gt_xor.
+        DATA temp10 LIKE sy-tabix.
 
     IF gt_xor IS NOT INITIAL.
       RETURN.
@@ -178,7 +182,8 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
       WHILE lv_j < 256.
         lv_b = lv_j.
         lv_c = lv_a BIT-XOR lv_b.
-        INSERT CONV i( lv_c ) INTO TABLE gt_xor.
+        temp8 = lv_c.
+        INSERT temp8 INTO TABLE gt_xor.
         lv_j = lv_j + 1.
       ENDWHILE.
       lv_i = lv_i + 1.
@@ -190,7 +195,6 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
                 `60814FDC222A908846EEB814DE5E0BDBE0323A0A4906245CC2D3AC629195E479E7C8376D8DD54EA96C56F4EA657AAE08` &&
                 `BA78252E1CA6B4C6E8DD741F4BBD8B8A703EB5664803F60E613557B986C11D9EE1F8981169D98E949B1E87E9CE5528DF` &&
                 `8CA1890DBFE6426841992D0FB054BB16`.
-    DATA lv_sbox TYPE xstring.
     lv_sbox = lv_hex.
     gt_sbox = bytes( lv_sbox ).
 
@@ -198,7 +202,13 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     WHILE lv_i < 256.
       lv_j = lv_i * 2.
       IF lv_j >= 256.
-        lv_j = gt_xor[ ( lv_j - 256 ) * 256 + 27 + 1 ].
+        temp10 = sy-tabix.
+        READ TABLE gt_xor INDEX ( lv_j - 256 ) * 256 + 27 + 1 ASSIGNING <temp9>.
+        sy-tabix = temp10.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_j = <temp9>.
       ENDIF.
       INSERT lv_j INTO TABLE gt_mul2.
       lv_i = lv_i + 1.
@@ -208,7 +218,15 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
 
   METHOD xor.
 
-    result = gt_xor[ a * 256 + b + 1 ].
+    FIELD-SYMBOLS <temp11> LIKE LINE OF gt_xor.
+    DATA temp12 LIKE sy-tabix.
+    temp12 = sy-tabix.
+    READ TABLE gt_xor INDEX a * 256 + b + 1 ASSIGNING <temp11>.
+    sy-tabix = temp12.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    result = <temp11>.
 
   ENDMETHOD.
 
@@ -216,11 +234,15 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
 
     DATA lv_x TYPE x LENGTH 1.
 
-    DATA(lv_off) = 0.
-    DATA(lv_length) = xstrlen( val ).
+    DATA lv_off TYPE i.
+    DATA lv_length TYPE i.
+      DATA temp13 LIKE LINE OF result.
+    lv_off = 0.
+    lv_length = xstrlen( val ).
     WHILE lv_off < lv_length.
       lv_x = val+lv_off(1).
-      INSERT CONV i( lv_x ) INTO TABLE result.
+      temp13 = lv_x.
+      INSERT temp13 INTO TABLE result.
       lv_off = lv_off + 1.
     ENDWHILE.
 
@@ -232,7 +254,8 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     DATA lt_hex TYPE string_table.
     DATA lv_hex TYPE string.
 
-    LOOP AT val INTO DATA(lv_byte).
+    DATA lv_byte LIKE LINE OF val.
+    LOOP AT val INTO lv_byte.
       lv_x = lv_byte.
       lv_hex = lv_x.
       INSERT lv_hex INTO TABLE lt_hex.
@@ -281,15 +304,20 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
   METHOD padded.
 
     DATA lv_pad TYPE xstring.
+    DATA temp14 TYPE string.
+    DATA lv_bytes TYPE xstring.
+    DATA lv_rest TYPE i.
+      DATA lv_tail TYPE xstring.
 
     lv_pad = `28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A`.
-    DATA(lv_bytes) = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( CONV string( val ) ).
+    temp14 = val.
+    lv_bytes = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( temp14 ).
     IF xstrlen( lv_bytes ) > 32.
       lv_bytes = lv_bytes(32).
     ENDIF.
-    DATA(lv_rest) = 32 - xstrlen( lv_bytes ).
+    lv_rest = 32 - xstrlen( lv_bytes ).
     IF lv_rest > 0.
-      DATA(lv_tail) = lv_pad(lv_rest).
+      lv_tail = lv_pad(lv_rest).
       result = join( a = lv_bytes
                      b = lv_tail ).
     ELSE.
@@ -304,34 +332,150 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     DATA lv_i TYPE i.
     DATA lv_j TYPE i.
     DATA lv_t TYPE i.
+    DATA lt_key TYPE zabaputil_cl_util_pdf_crypt=>ty_t_int.
+    DATA lv_length TYPE i.
+      FIELD-SYMBOLS <temp15> LIKE LINE OF lt_s.
+      DATA temp16 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp9> LIKE LINE OF lt_key.
+      DATA temp10 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp17> LIKE LINE OF lt_s.
+      DATA temp18 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp19> LIKE LINE OF lt_s.
+      DATA temp20 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp11> LIKE LINE OF lt_s.
+      DATA temp12 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp21> LIKE LINE OF lt_s.
+      DATA temp22 LIKE sy-tabix.
+    DATA lt_data TYPE zabaputil_cl_util_pdf_crypt=>ty_t_int.
+    FIELD-SYMBOLS <byte> LIKE LINE OF lt_data.
+      FIELD-SYMBOLS <temp23> LIKE LINE OF lt_s.
+      DATA temp24 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp25> LIKE LINE OF lt_s.
+      DATA temp26 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp27> LIKE LINE OF lt_s.
+      DATA temp28 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp13> LIKE LINE OF lt_s.
+      DATA temp14 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp29> LIKE LINE OF lt_s.
+      DATA temp30 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp31> LIKE LINE OF lt_s.
+      DATA temp32 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp16> LIKE LINE OF lt_s.
+      DATA temp17 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp10> LIKE LINE OF lt_s.
+      DATA temp11 LIKE sy-tabix.
 
     init( ).
-    DATA(lt_key) = bytes( key ).
-    DATA(lv_length) = lines( lt_key ).
+    lt_key = bytes( key ).
+    lv_length = lines( lt_key ).
     WHILE lv_i < 256.
       INSERT lv_i INTO TABLE lt_s.
       lv_i = lv_i + 1.
     ENDWHILE.
     lv_i = 0.
     WHILE lv_i < 256.
-      lv_j = ( lv_j + lt_s[ lv_i + 1 ] + lt_key[ lv_i MOD lv_length + 1 ] ) MOD 256.
-      lv_t = lt_s[ lv_i + 1 ].
-      lt_s[ lv_i + 1 ] = lt_s[ lv_j + 1 ].
-      lt_s[ lv_j + 1 ] = lv_t.
+      temp16 = sy-tabix.
+      READ TABLE lt_s INDEX lv_i + 1 ASSIGNING <temp15>.
+      sy-tabix = temp16.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      temp10 = sy-tabix.
+      READ TABLE lt_key INDEX lv_i MOD lv_length + 1 ASSIGNING <temp9>.
+      sy-tabix = temp10.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_j = ( lv_j + <temp15> + <temp9> ) MOD 256.
+      temp18 = sy-tabix.
+      READ TABLE lt_s INDEX lv_i + 1 ASSIGNING <temp17>.
+      sy-tabix = temp18.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_t = <temp17>.
+      temp20 = sy-tabix.
+      READ TABLE lt_s INDEX lv_i + 1 ASSIGNING <temp19>.
+      sy-tabix = temp20.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      temp12 = sy-tabix.
+      READ TABLE lt_s INDEX lv_j + 1 ASSIGNING <temp11>.
+      sy-tabix = temp12.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp19> = <temp11>.
+      temp22 = sy-tabix.
+      READ TABLE lt_s INDEX lv_j + 1 ASSIGNING <temp21>.
+      sy-tabix = temp22.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp21> = lv_t.
       lv_i = lv_i + 1.
     ENDWHILE.
 
-    DATA(lt_data) = bytes( val ).
+    lt_data = bytes( val ).
     lv_i = 0.
     lv_j = 0.
-    LOOP AT lt_data ASSIGNING FIELD-SYMBOL(<byte>).
+    LOOP AT lt_data ASSIGNING <byte>.
       lv_i = ( lv_i + 1 ) MOD 256.
-      lv_j = ( lv_j + lt_s[ lv_i + 1 ] ) MOD 256.
-      lv_t = lt_s[ lv_i + 1 ].
-      lt_s[ lv_i + 1 ] = lt_s[ lv_j + 1 ].
-      lt_s[ lv_j + 1 ] = lv_t.
+      temp24 = sy-tabix.
+      READ TABLE lt_s INDEX lv_i + 1 ASSIGNING <temp23>.
+      sy-tabix = temp24.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_j = ( lv_j + <temp23> ) MOD 256.
+      temp26 = sy-tabix.
+      READ TABLE lt_s INDEX lv_i + 1 ASSIGNING <temp25>.
+      sy-tabix = temp26.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_t = <temp25>.
+      temp28 = sy-tabix.
+      READ TABLE lt_s INDEX lv_i + 1 ASSIGNING <temp27>.
+      sy-tabix = temp28.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      temp14 = sy-tabix.
+      READ TABLE lt_s INDEX lv_j + 1 ASSIGNING <temp13>.
+      sy-tabix = temp14.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp27> = <temp13>.
+      temp30 = sy-tabix.
+      READ TABLE lt_s INDEX lv_j + 1 ASSIGNING <temp29>.
+      sy-tabix = temp30.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp29> = lv_t.
+      temp32 = sy-tabix.
+      temp17 = sy-tabix.
+      READ TABLE lt_s INDEX lv_i + 1 ASSIGNING <temp16>.
+      sy-tabix = temp17.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      temp11 = sy-tabix.
+      READ TABLE lt_s INDEX lv_j + 1 ASSIGNING <temp10>.
+      sy-tabix = temp11.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      READ TABLE lt_s INDEX ( <temp16> + <temp10> ) MOD 256 + 1 ASSIGNING <temp31>.
+      sy-tabix = temp32.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
       <byte> = xor( a = <byte>
-                    b = lt_s[ ( lt_s[ lv_i + 1 ] + lt_s[ lv_j + 1 ] ) MOD 256 + 1 ] ).
+                    b = <temp31> ).
     ENDLOOP.
     result = xstring_of( lt_data ).
 
@@ -347,6 +491,84 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     DATA lv_c     TYPE i.
     DATA lv_r     TYPE i.
     DATA lv_rcon  TYPE i VALUE 1.
+      DATA lv_b0 LIKE LINE OF lt_w.
+      FIELD-SYMBOLS <temp18> LIKE LINE OF lt_w.
+      DATA temp19 LIKE sy-tabix.
+      DATA lv_b1 LIKE LINE OF lt_w.
+      FIELD-SYMBOLS <temp20> LIKE LINE OF lt_w.
+      DATA temp21 LIKE sy-tabix.
+      DATA lv_b2 LIKE LINE OF lt_w.
+      FIELD-SYMBOLS <temp22> LIKE LINE OF lt_w.
+      DATA temp23 LIKE sy-tabix.
+      DATA lv_b3 LIKE LINE OF lt_w.
+      FIELD-SYMBOLS <temp24> LIKE LINE OF lt_w.
+      DATA temp25 LIKE sy-tabix.
+        DATA lv_t LIKE lv_b0.
+        FIELD-SYMBOLS <temp33> LIKE LINE OF gt_sbox.
+        DATA temp34 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp35> LIKE LINE OF gt_sbox.
+        DATA temp36 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp37> LIKE LINE OF gt_sbox.
+        DATA temp38 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp39> LIKE LINE OF gt_sbox.
+        DATA temp40 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp41> LIKE LINE OF gt_mul2.
+        DATA temp42 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp43> LIKE LINE OF lt_w.
+      DATA temp44 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp45> LIKE LINE OF lt_w.
+      DATA temp46 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp47> LIKE LINE OF lt_w.
+      DATA temp48 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp49> LIKE LINE OF lt_w.
+      DATA temp50 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp51> LIKE LINE OF lt_state.
+      DATA temp52 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp26> LIKE LINE OF lt_state.
+      DATA temp27 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp12> LIKE LINE OF lt_w.
+      DATA temp13 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp53> LIKE LINE OF lt_new.
+          DATA temp54 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp28> LIKE LINE OF gt_sbox.
+          DATA temp29 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp14> LIKE LINE OF lt_state.
+          DATA temp15 LIKE sy-tabix.
+          DATA lv_a0 LIKE LINE OF lt_state.
+          FIELD-SYMBOLS <temp30> LIKE LINE OF lt_state.
+          DATA temp31 LIKE sy-tabix.
+          DATA lv_a1 LIKE LINE OF lt_state.
+          FIELD-SYMBOLS <temp32> LIKE LINE OF lt_state.
+          DATA temp33 LIKE sy-tabix.
+          DATA lv_a2 LIKE LINE OF lt_state.
+          FIELD-SYMBOLS <temp34> LIKE LINE OF lt_state.
+          DATA temp35 LIKE sy-tabix.
+          DATA lv_a3 LIKE LINE OF lt_state.
+          FIELD-SYMBOLS <temp36> LIKE LINE OF lt_state.
+          DATA temp37 LIKE sy-tabix.
+          DATA lv_all TYPE i.
+          FIELD-SYMBOLS <temp55> LIKE LINE OF lt_state.
+          DATA temp56 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp38> LIKE LINE OF gt_mul2.
+          DATA temp39 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp57> LIKE LINE OF lt_state.
+          DATA temp58 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp40> LIKE LINE OF gt_mul2.
+          DATA temp41 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp59> LIKE LINE OF lt_state.
+          DATA temp60 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp42> LIKE LINE OF gt_mul2.
+          DATA temp43 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp61> LIKE LINE OF lt_state.
+          DATA temp62 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp44> LIKE LINE OF gt_mul2.
+          DATA temp45 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp63> LIKE LINE OF lt_state.
+        DATA temp64 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp46> LIKE LINE OF lt_state.
+        DATA temp47 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp16> LIKE LINE OF lt_w.
+        DATA temp17 LIKE sy-tabix.
 
     init( ).
 
@@ -354,24 +576,102 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     lt_w = bytes( key ).
     lv_i = 4.
     WHILE lv_i < 44.
-      DATA(lv_b0) = lt_w[ ( lv_i - 1 ) * 4 + 1 ].
-      DATA(lv_b1) = lt_w[ ( lv_i - 1 ) * 4 + 2 ].
-      DATA(lv_b2) = lt_w[ ( lv_i - 1 ) * 4 + 3 ].
-      DATA(lv_b3) = lt_w[ ( lv_i - 1 ) * 4 + 4 ].
+      temp19 = sy-tabix.
+      READ TABLE lt_w INDEX ( lv_i - 1 ) * 4 + 1 ASSIGNING <temp18>.
+      sy-tabix = temp19.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_b0 = <temp18>.
+      temp21 = sy-tabix.
+      READ TABLE lt_w INDEX ( lv_i - 1 ) * 4 + 2 ASSIGNING <temp20>.
+      sy-tabix = temp21.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_b1 = <temp20>.
+      temp23 = sy-tabix.
+      READ TABLE lt_w INDEX ( lv_i - 1 ) * 4 + 3 ASSIGNING <temp22>.
+      sy-tabix = temp23.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_b2 = <temp22>.
+      temp25 = sy-tabix.
+      READ TABLE lt_w INDEX ( lv_i - 1 ) * 4 + 4 ASSIGNING <temp24>.
+      sy-tabix = temp25.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_b3 = <temp24>.
       IF lv_i MOD 4 = 0.
         " rotate, substitute, the round constant
-        DATA(lv_t) = lv_b0.
-        lv_b0 = xor( a = gt_sbox[ lv_b1 + 1 ]
+        lv_t = lv_b0.
+        temp34 = sy-tabix.
+        READ TABLE gt_sbox INDEX lv_b1 + 1 ASSIGNING <temp33>.
+        sy-tabix = temp34.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_b0 = xor( a = <temp33>
                      b = lv_rcon ).
-        lv_b1 = gt_sbox[ lv_b2 + 1 ].
-        lv_b2 = gt_sbox[ lv_b3 + 1 ].
-        lv_b3 = gt_sbox[ lv_t + 1 ].
-        lv_rcon = gt_mul2[ lv_rcon + 1 ].
+        temp36 = sy-tabix.
+        READ TABLE gt_sbox INDEX lv_b2 + 1 ASSIGNING <temp35>.
+        sy-tabix = temp36.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_b1 = <temp35>.
+        temp38 = sy-tabix.
+        READ TABLE gt_sbox INDEX lv_b3 + 1 ASSIGNING <temp37>.
+        sy-tabix = temp38.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_b2 = <temp37>.
+        temp40 = sy-tabix.
+        READ TABLE gt_sbox INDEX lv_t + 1 ASSIGNING <temp39>.
+        sy-tabix = temp40.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_b3 = <temp39>.
+        temp42 = sy-tabix.
+        READ TABLE gt_mul2 INDEX lv_rcon + 1 ASSIGNING <temp41>.
+        sy-tabix = temp42.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_rcon = <temp41>.
       ENDIF.
-      INSERT xor( a = lt_w[ ( lv_i - 4 ) * 4 + 1 ] b = lv_b0 ) INTO TABLE lt_w.
-      INSERT xor( a = lt_w[ ( lv_i - 4 ) * 4 + 2 ] b = lv_b1 ) INTO TABLE lt_w.
-      INSERT xor( a = lt_w[ ( lv_i - 4 ) * 4 + 3 ] b = lv_b2 ) INTO TABLE lt_w.
-      INSERT xor( a = lt_w[ ( lv_i - 4 ) * 4 + 4 ] b = lv_b3 ) INTO TABLE lt_w.
+      temp44 = sy-tabix.
+      READ TABLE lt_w INDEX ( lv_i - 4 ) * 4 + 1 ASSIGNING <temp43>.
+      sy-tabix = temp44.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      INSERT xor( a = <temp43> b = lv_b0 ) INTO TABLE lt_w.
+      temp46 = sy-tabix.
+      READ TABLE lt_w INDEX ( lv_i - 4 ) * 4 + 2 ASSIGNING <temp45>.
+      sy-tabix = temp46.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      INSERT xor( a = <temp45> b = lv_b1 ) INTO TABLE lt_w.
+      temp48 = sy-tabix.
+      READ TABLE lt_w INDEX ( lv_i - 4 ) * 4 + 3 ASSIGNING <temp47>.
+      sy-tabix = temp48.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      INSERT xor( a = <temp47> b = lv_b2 ) INTO TABLE lt_w.
+      temp50 = sy-tabix.
+      READ TABLE lt_w INDEX ( lv_i - 4 ) * 4 + 4 ASSIGNING <temp49>.
+      sy-tabix = temp50.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      INSERT xor( a = <temp49> b = lv_b3 ) INTO TABLE lt_w.
       lv_i = lv_i + 1.
     ENDWHILE.
 
@@ -379,8 +679,26 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     lt_state = bytes( val ).
     lv_i = 1.
     WHILE lv_i <= 16.
-      lt_state[ lv_i ] = xor( a = lt_state[ lv_i ]
-                              b = lt_w[ lv_i ] ).
+      temp52 = sy-tabix.
+      READ TABLE lt_state INDEX lv_i ASSIGNING <temp51>.
+      sy-tabix = temp52.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      temp27 = sy-tabix.
+      READ TABLE lt_state INDEX lv_i ASSIGNING <temp26>.
+      sy-tabix = temp27.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      temp13 = sy-tabix.
+      READ TABLE lt_w INDEX lv_i ASSIGNING <temp12>.
+      sy-tabix = temp13.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp51> = xor( a = <temp26>
+                              b = <temp12> ).
       lv_i = lv_i + 1.
     ENDWHILE.
 
@@ -395,7 +713,25 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
       WHILE lv_c < 4.
         lv_r = 0.
         WHILE lv_r < 4.
-          lt_new[ lv_r + 4 * lv_c + 1 ] = gt_sbox[ lt_state[ lv_r + 4 * ( ( lv_c + lv_r ) MOD 4 ) + 1 ] + 1 ].
+          temp54 = sy-tabix.
+          READ TABLE lt_new INDEX lv_r + 4 * lv_c + 1 ASSIGNING <temp53>.
+          sy-tabix = temp54.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp29 = sy-tabix.
+          temp15 = sy-tabix.
+          READ TABLE lt_state INDEX lv_r + 4 * ( ( lv_c + lv_r ) MOD 4 ) + 1 ASSIGNING <temp14>.
+          sy-tabix = temp15.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          READ TABLE gt_sbox INDEX <temp14> + 1 ASSIGNING <temp28>.
+          sy-tabix = temp29.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          <temp53> = <temp28>.
           lv_r = lv_r + 1.
         ENDWHILE.
         lv_c = lv_c + 1.
@@ -406,16 +742,88 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
       IF lv_round < 10.
         lv_c = 0.
         WHILE lv_c < 4.
-          DATA(lv_a0) = lt_state[ 4 * lv_c + 1 ].
-          DATA(lv_a1) = lt_state[ 4 * lv_c + 2 ].
-          DATA(lv_a2) = lt_state[ 4 * lv_c + 3 ].
-          DATA(lv_a3) = lt_state[ 4 * lv_c + 4 ].
-          DATA(lv_all) = xor( a = xor( a = lv_a0 b = lv_a1 ) b = xor( a = lv_a2 b = lv_a3 ) ).
+          temp31 = sy-tabix.
+          READ TABLE lt_state INDEX 4 * lv_c + 1 ASSIGNING <temp30>.
+          sy-tabix = temp31.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_a0 = <temp30>.
+          temp33 = sy-tabix.
+          READ TABLE lt_state INDEX 4 * lv_c + 2 ASSIGNING <temp32>.
+          sy-tabix = temp33.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_a1 = <temp32>.
+          temp35 = sy-tabix.
+          READ TABLE lt_state INDEX 4 * lv_c + 3 ASSIGNING <temp34>.
+          sy-tabix = temp35.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_a2 = <temp34>.
+          temp37 = sy-tabix.
+          READ TABLE lt_state INDEX 4 * lv_c + 4 ASSIGNING <temp36>.
+          sy-tabix = temp37.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_a3 = <temp36>.
+          lv_all = xor( a = xor( a = lv_a0 b = lv_a1 ) b = xor( a = lv_a2 b = lv_a3 ) ).
           " a_i ^ all ^ 2 (a_i ^ a_i+1)
-          lt_state[ 4 * lv_c + 1 ] = xor( a = xor( a = lv_a0 b = lv_all ) b = gt_mul2[ xor( a = lv_a0 b = lv_a1 ) + 1 ] ).
-          lt_state[ 4 * lv_c + 2 ] = xor( a = xor( a = lv_a1 b = lv_all ) b = gt_mul2[ xor( a = lv_a1 b = lv_a2 ) + 1 ] ).
-          lt_state[ 4 * lv_c + 3 ] = xor( a = xor( a = lv_a2 b = lv_all ) b = gt_mul2[ xor( a = lv_a2 b = lv_a3 ) + 1 ] ).
-          lt_state[ 4 * lv_c + 4 ] = xor( a = xor( a = lv_a3 b = lv_all ) b = gt_mul2[ xor( a = lv_a3 b = lv_a0 ) + 1 ] ).
+          temp56 = sy-tabix.
+          READ TABLE lt_state INDEX 4 * lv_c + 1 ASSIGNING <temp55>.
+          sy-tabix = temp56.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp39 = sy-tabix.
+          READ TABLE gt_mul2 INDEX xor( a = lv_a0 b = lv_a1 ) + 1 ASSIGNING <temp38>.
+          sy-tabix = temp39.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          <temp55> = xor( a = xor( a = lv_a0 b = lv_all ) b = <temp38> ).
+          temp58 = sy-tabix.
+          READ TABLE lt_state INDEX 4 * lv_c + 2 ASSIGNING <temp57>.
+          sy-tabix = temp58.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp41 = sy-tabix.
+          READ TABLE gt_mul2 INDEX xor( a = lv_a1 b = lv_a2 ) + 1 ASSIGNING <temp40>.
+          sy-tabix = temp41.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          <temp57> = xor( a = xor( a = lv_a1 b = lv_all ) b = <temp40> ).
+          temp60 = sy-tabix.
+          READ TABLE lt_state INDEX 4 * lv_c + 3 ASSIGNING <temp59>.
+          sy-tabix = temp60.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp43 = sy-tabix.
+          READ TABLE gt_mul2 INDEX xor( a = lv_a2 b = lv_a3 ) + 1 ASSIGNING <temp42>.
+          sy-tabix = temp43.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          <temp59> = xor( a = xor( a = lv_a2 b = lv_all ) b = <temp42> ).
+          temp62 = sy-tabix.
+          READ TABLE lt_state INDEX 4 * lv_c + 4 ASSIGNING <temp61>.
+          sy-tabix = temp62.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp45 = sy-tabix.
+          READ TABLE gt_mul2 INDEX xor( a = lv_a3 b = lv_a0 ) + 1 ASSIGNING <temp44>.
+          sy-tabix = temp45.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          <temp61> = xor( a = xor( a = lv_a3 b = lv_all ) b = <temp44> ).
           lv_c = lv_c + 1.
         ENDWHILE.
       ENDIF.
@@ -423,8 +831,26 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
       " the round key
       lv_i = 1.
       WHILE lv_i <= 16.
-        lt_state[ lv_i ] = xor( a = lt_state[ lv_i ]
-                                b = lt_w[ lv_round * 16 + lv_i ] ).
+        temp64 = sy-tabix.
+        READ TABLE lt_state INDEX lv_i ASSIGNING <temp63>.
+        sy-tabix = temp64.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        temp47 = sy-tabix.
+        READ TABLE lt_state INDEX lv_i ASSIGNING <temp46>.
+        sy-tabix = temp47.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        temp17 = sy-tabix.
+        READ TABLE lt_w INDEX lv_round * 16 + lv_i ASSIGNING <temp16>.
+        sy-tabix = temp17.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        <temp63> = xor( a = <temp46>
+                                b = <temp16> ).
         lv_i = lv_i + 1.
       ENDWHILE.
       lv_round = lv_round + 1.
@@ -442,32 +868,45 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     DATA lt_out   TYPE string_table.
     DATA lv_hex   TYPE string.
     DATA lv_pad   TYPE x LENGTH 1.
+    DATA lv_count TYPE i.
+    DATA lv_tail_hex TYPE string.
+    DATA lv_pad_hex TYPE string.
+    DATA lv_tail_x TYPE xstring.
+    DATA lv_off TYPE i.
+      DATA lt_a TYPE zabaputil_cl_util_pdf_crypt=>ty_t_int.
+      DATA lt_b TYPE zabaputil_cl_util_pdf_crypt=>ty_t_int.
+      FIELD-SYMBOLS <a> LIKE LINE OF lt_a.
+        FIELD-SYMBOLS <temp65> LIKE LINE OF lt_b.
+        DATA temp66 LIKE sy-tabix.
 
     init( ).
     " PKCS#5: n bytes of the value n, 1 to 16
     lv_data = val.
-    DATA(lv_count) = 16 - xstrlen( lv_data ) MOD 16.
+    lv_count = 16 - xstrlen( lv_data ) MOD 16.
     lv_pad = lv_count.
-    DATA lv_tail_hex TYPE string.
-    DATA lv_pad_hex  TYPE string.
     lv_pad_hex = lv_pad.
     DO lv_count TIMES.
       lv_tail_hex = lv_tail_hex && lv_pad_hex.
     ENDDO.
-    DATA lv_tail_x TYPE xstring.
     lv_tail_x = lv_tail_hex.
     lv_data = join( a = lv_data
                     b = lv_tail_x ).
 
     lv_prev = iv.
-    DATA(lv_off) = 0.
+    lv_off = 0.
     WHILE lv_off < xstrlen( lv_data ).
       lv_block = lv_data+lv_off(16).
-      DATA(lt_a) = bytes( lv_block ).
-      DATA(lt_b) = bytes( lv_prev ).
-      LOOP AT lt_a ASSIGNING FIELD-SYMBOL(<a>).
+      lt_a = bytes( lv_block ).
+      lt_b = bytes( lv_prev ).
+      LOOP AT lt_a ASSIGNING <a>.
+        temp66 = sy-tabix.
+        READ TABLE lt_b INDEX sy-tabix ASSIGNING <temp65>.
+        sy-tabix = temp66.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
         <a> = xor( a = <a>
-                   b = lt_b[ sy-tabix ] ).
+                   b = <temp65> ).
       ENDLOOP.
       lv_prev = aes_block( key = key
                            val = xstring_of( lt_a ) ).
@@ -487,6 +926,12 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     DATA lv_id   TYPE xstring.
     DATA lv_key  TYPE xstring.
     DATA lt_key  TYPE ty_t_int.
+    DATA temp67 TYPE string.
+      DATA lv_round TYPE i.
+      FIELD-SYMBOLS <k> LIKE LINE OF lt_key.
+    DATA lv_p TYPE xstring.
+    DATA lv_pad TYPE xstring.
+    DATA lv_zero TYPE xstring.
 
     init( ).
     lv_id = id.
@@ -495,15 +940,20 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
 
     " O: the owner password, hashed 51 times, encrypts the user password
     " 20 times with RC4
-    lv_hash = md5( padded( COND string( WHEN owner IS INITIAL THEN user ELSE owner ) ) ).
+    IF owner IS INITIAL.
+      temp67 = user.
+    ELSE.
+      temp67 = owner.
+    ENDIF.
+    lv_hash = md5( padded( temp67 ) ).
     DO 50 TIMES.
       lv_hash = md5( lv_hash ).
     ENDDO.
     mv_o = padded( user ).
     DO 20 TIMES.
-      DATA(lv_round) = sy-index - 1.
+      lv_round = sy-index - 1.
       lt_key = bytes( lv_hash ).
-      LOOP AT lt_key ASSIGNING FIELD-SYMBOL(<k>).
+      LOOP AT lt_key ASSIGNING <k>.
         <k> = xor( a = <k>
                    b = lv_round ).
       ENDLOOP.
@@ -512,7 +962,7 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     ENDDO.
 
     " the key of the file: the user password, O, P and the identifier
-    DATA(lv_p) = le32( mv_p ).
+    lv_p = le32( mv_p ).
     lv_data = join( a = padded( user )
                     b = mv_o
                     c = lv_p
@@ -525,7 +975,6 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
 
     " U: the padding and the identifier, hashed and encrypted 20 times,
     " then 16 bytes of anything
-    DATA lv_pad TYPE xstring.
     lv_pad = `28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A`.
     lv_data = join( a = lv_pad
                     b = lv_id ).
@@ -540,7 +989,6 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
       mv_u = rc4( key = xstring_of( lt_key )
                   val = mv_u ).
     ENDDO.
-    DATA lv_zero TYPE xstring.
     lv_zero = `00000000000000000000000000000000`.
     mv_u = join( a = mv_u
                  b = lv_zero ).
@@ -567,16 +1015,20 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
 
     " the key of the object: the key of the file, its number (3 bytes,
     " the low first), its generation 0 (2 bytes) and sAlT
-    DATA(lv_num) = le32( num ).
-    DATA(lv_low) = lv_num(3).
+    DATA lv_num TYPE xstring.
+    DATA lv_low TYPE xstring.
     DATA lv_salt TYPE xstring.
+    DATA lv_key TYPE xstring.
+    DATA lv_cipher TYPE xstring.
+    lv_num = le32( num ).
+    lv_low = lv_num(3).
     lv_salt = `000073416C54`.
     lv_data = join( a = mv_key
                     b = lv_low
                     c = lv_salt ).
-    DATA(lv_key) = md5( lv_data ).
+    lv_key = md5( lv_data ).
     lv_iv = zabaputil_cl_util_pdf_context=>uuid_get_c32( ).
-    DATA(lv_cipher) = aes_cbc( key = lv_key
+    lv_cipher = aes_cbc( key = lv_key
                                iv  = lv_iv
                                val = val ).
     result = join( a = lv_iv
@@ -591,8 +1043,14 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     DATA lv_hex  TYPE string.
     DATA lv_char TYPE string.
 
-    DATA(lv_length) = strlen( val ).
-    DATA(lv_off) = 0.
+    DATA lv_length TYPE i.
+    DATA lv_off TYPE i.
+            DATA temp68 LIKE lv_x.
+              DATA lv_value TYPE i.
+              DATA lv_digits TYPE i.
+                DATA temp69 TYPE i.
+    lv_length = strlen( val ).
+    lv_off = 0.
     WHILE lv_off < lv_length.
       lv_char = val+lv_off(1).
       IF lv_char = `\` AND lv_off + 1 < lv_length.
@@ -607,7 +1065,12 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
             lv_char = |\t|.
           WHEN `b` OR `f`.
             " backspace and form feed: their codes
-            lv_x = COND #( WHEN lv_char = `b` THEN 8 ELSE 12 ).
+            IF lv_char = `b`.
+              temp68 = 8.
+            ELSE.
+              temp68 = 12.
+            ENDIF.
+            lv_x = temp68.
             lv_hex = lv_x.
             INSERT lv_hex INTO TABLE lt_hex.
             lv_off = lv_off + 1.
@@ -615,10 +1078,11 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
           WHEN OTHERS.
             IF lv_char CO `01234567`.
               " up to three octal digits
-              DATA(lv_value) = 0.
-              DATA(lv_digits) = 0.
+              lv_value = 0.
+              lv_digits = 0.
               WHILE lv_off < lv_length AND lv_digits < 3 AND val+lv_off(1) CO `01234567`.
-                lv_value = lv_value * 8 + CONV i( val+lv_off(1) ).
+                temp69 = val+lv_off(1).
+                lv_value = lv_value * 8 + temp69.
                 lv_off = lv_off + 1.
                 lv_digits = lv_digits + 1.
               ENDWHILE.
@@ -646,10 +1110,15 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
     DATA lv_hex  TYPE string.
 
     " every string of the value, as the encrypted bytes in hex
-    LOOP AT zabaputil_cl_util_pdf_reader=>tokens( val ) INTO DATA(ls_token) WHERE kind = `S` OR kind = `H`.
-      INSERT substring( val = val
-                        off = lv_last
-                        len = ls_token-off - lv_last ) INTO TABLE lt_part.
+    DATA temp70 TYPE zabaputil_cl_util_pdf_reader=>ty_t_token.
+    DATA ls_token LIKE LINE OF temp70.
+      DATA temp1 TYPE string.
+      DATA temp71 LIKE LINE OF lt_part.
+    DATA temp2 TYPE string.
+    temp70 = zabaputil_cl_util_pdf_reader=>tokens( val ).
+    LOOP AT temp70 INTO ls_token WHERE kind = `S` OR kind = `H`.
+      temp1 = substring( val = val off = lv_last len = ls_token-off - lv_last ).
+      INSERT temp1 INTO TABLE lt_part.
       IF ls_token-kind = `S`.
         lv_bytes = literal_bytes( substring( val = ls_token-text
                                              off = 1
@@ -666,11 +1135,12 @@ CLASS zabaputil_cl_util_pdf_crypt IMPLEMENTATION.
       ENDIF.
       lv_hex = encrypt( num = num
                         val = lv_bytes ).
-      INSERT |<{ lv_hex }>| INTO TABLE lt_part.
+      temp71 = |<{ lv_hex }>|.
+      INSERT temp71 INTO TABLE lt_part.
       lv_last = ls_token-off + ls_token-len.
     ENDLOOP.
-    INSERT substring( val = val
-                      off = lv_last ) INTO TABLE lt_part.
+    temp2 = substring( val = val off = lv_last ).
+    INSERT temp2 INTO TABLE lt_part.
     result = concat_lines_of( lt_part ).
 
   ENDMETHOD.

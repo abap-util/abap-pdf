@@ -151,8 +151,10 @@ CLASS zabaputil_cl_util_pdf_html DEFINITION
     DATA mv_breaks  TYPE i.
     "! the markup that is open, innermost last: b, i, u, color=RRGGBB
     DATA mt_markup  TYPE string_table.
-    DATA mt_open    TYPE STANDARD TABLE OF ty_s_open WITH EMPTY KEY.
-    DATA mt_list    TYPE STANDARD TABLE OF ty_s_list WITH EMPTY KEY.
+    TYPES temp1_80424b2f51 TYPE STANDARD TABLE OF ty_s_open WITH DEFAULT KEY.
+DATA mt_open    TYPE temp1_80424b2f51.
+    TYPES temp2_80424b2f51 TYPE STANDARD TABLE OF ty_s_list WITH DEFAULT KEY.
+DATA mt_list    TYPE temp2_80424b2f51.
     "! the number or bullet of the item that starts with the next line
     DATA mv_label   TYPE string.
     "! the space due before the next block, in points; nothing was drawn yet
@@ -303,7 +305,11 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
     DATA lo_font TYPE REF TO zabaputil_if_util_pdf_font.
 
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( unit        = `mm`
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_layout TYPE REF TO zabaputil_cl_util_pdf_layout.
+    DATA lo_html TYPE REF TO zabaputil_cl_util_pdf_html.
+    DATA temp3 TYPE string.
+    lo_pdf = zabaputil_cl_util_pdf=>create( unit        = `mm`
                                              format      = format
                                              orientation = orientation ).
     IF language IS NOT INITIAL.
@@ -318,13 +324,13 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
       lo_font = lo_pdf->font_ttf( font ).
     ENDIF.
 
-    DATA(lo_layout) = NEW zabaputil_cl_util_pdf_layout( lo_pdf ).
+    CREATE OBJECT lo_layout TYPE zabaputil_cl_util_pdf_layout EXPORTING PDF = lo_pdf.
     lo_layout->set_margins( left   = margin
                             top    = margin
                             right  = margin
                             bottom = margin ).
 
-    DATA(lo_html) = NEW zabaputil_cl_util_pdf_html( ).
+    CREATE OBJECT lo_html TYPE zabaputil_cl_util_pdf_html.
     lo_html->mo_pdf = lo_pdf.
     lo_html->mo_layout = lo_layout.
     lo_html->mo_font = lo_font.
@@ -334,7 +340,8 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     lo_html->mv_color = `000000`.
     lo_html->mv_align = `L`.
     lo_html->mv_tag = `P`.
-    lo_html->parse( CONV string( val ) ).
+    temp3 = val.
+    lo_html->parse( temp3 ).
 
     " the title of the document: the one asked for, or the one of the HTML
     IF title IS NOT INITIAL.
@@ -351,7 +358,10 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
   METHOD flow.
 
-    DATA(lo_html) = NEW zabaputil_cl_util_pdf_html( ).
+    DATA lo_html TYPE REF TO zabaputil_cl_util_pdf_html.
+      DATA temp4 TYPE string.
+    DATA temp5 TYPE string.
+    CREATE OBJECT lo_html TYPE zabaputil_cl_util_pdf_html.
     lo_html->mo_pdf = pdf.
     lo_html->mo_layout = layout.
     lo_html->mo_font = font.
@@ -368,10 +378,16 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     lo_html->mv_rtl = rtl.
     lo_html->mv_align = to_upper( align ).
     IF lo_html->mv_align IS INITIAL.
-      lo_html->mv_align = COND #( WHEN rtl = abap_true THEN `R` ELSE `L` ).
+      IF rtl = abap_true.
+        temp4 = `R`.
+      ELSE.
+        temp4 = `L`.
+      ENDIF.
+      lo_html->mv_align = temp4.
     ENDIF.
     lo_html->mv_tag = `P`.
-    lo_html->parse( CONV string( val ) ).
+    temp5 = val.
+    lo_html->parse( temp5 ).
 
     " the layout as it was found: the font and the colour of the text
     layout->set_font( font = font
@@ -408,8 +424,15 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     DATA lv_line  TYPE string.
     DATA lt_line  TYPE string_table.
 
-    DATA(lv_html) = CONV string( val ).
-    DATA(lv_len) = strlen( lv_html ).
+    DATA temp6 TYPE string.
+    DATA lv_html LIKE temp6.
+    DATA lv_len TYPE i.
+      DATA lv_first TYPE string.
+      DATA lv_closing TYPE abap_bool.
+      DATA temp1 TYPE xsdboolean.
+    temp6 = val.
+    lv_html = temp6.
+    lv_len = strlen( lv_html ).
     WHILE lv_off < lv_len.
       lv_open = find( val = lv_html
                       sub = `<`
@@ -443,7 +466,7 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
       lv_close = find( val = lv_html
                        sub = `>`
                        off = lv_open ).
-      DATA(lv_first) = ``.
+      lv_first = ``.
       IF lv_open + 1 < lv_len.
         lv_first = to_lower( substring( val = lv_html
                                         off = lv_open + 1
@@ -463,7 +486,8 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
       lv_name = translate( val  = lv_name
                            from = |\r\n\t|
                            to   = `   ` ).
-      DATA(lv_closing) = xsdbool( lv_first = `/` ).
+      temp1 = boolc( lv_first = `/` ).
+      lv_closing = temp1.
       IF lv_closing = abap_true.
         lv_name = substring( val = lv_name
                              off = 1 ).
@@ -518,7 +542,9 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     DATA lv_name  TYPE string.
     DATA lv_attrs TYPE string.
 
-    DATA(lv_len) = strlen( html ).
+    DATA lv_len TYPE i.
+      DATA lv_first TYPE string.
+    lv_len = strlen( html ).
     mv_inline = openers( ).
     mv_fresh = abap_true.
 
@@ -558,7 +584,7 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
                        off = lv_open ).
       " a tag starts with a letter or a slash, a declaration with ! or ?:
       " any other `<` is one of the text
-      DATA(lv_first) = ``.
+      lv_first = ``.
       IF lv_open + 1 < lv_len.
         lv_first = to_lower( substring( val = html
                                         off = lv_open + 1
@@ -637,31 +663,51 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
   METHOD is_block.
 
     " a name between two blanks; none has a blank in it
-    DATA(lv_blocks) = ` p div h1 h2 h3 h4 h5 h6 li ul ol blockquote center section article header footer main ` &&
+    DATA lv_blocks TYPE string.
+    DATA temp2 TYPE xsdboolean.
+    lv_blocks = ` p div h1 h2 h3 h4 h5 h6 li ul ol blockquote center section article header footer main ` &&
                       `address pre dl dt dd body html `.
     IF name IS INITIAL OR name CA ` `.
       RETURN.
     ENDIF.
-    result = xsdbool( find( val = lv_blocks
-                            sub = | { name } | ) >= 0 ).
+    temp2 = boolc( find( val = lv_blocks sub = | { name } | ) >= 0 ).
+    result = temp2.
 
   ENDMETHOD.
 
   METHOD open_tag.
 
     DATA ls_open TYPE ty_s_open.
+        DATA temp3 TYPE xsdboolean.
+      DATA temp4 TYPE xsdboolean.
+      FIELD-SYMBOLS <temp7> LIKE LINE OF mt_open.
+      DATA temp8 LIKE sy-tabix.
+    DATA lv_step TYPE f.
+    DATA lo_struct TYPE REF TO zabaputil_cl_util_pdf_struct.
+        DATA temp9 TYPE i.
+        DATA lv_percent LIKE temp9.
+        DATA temp10 TYPE zabaputil_cl_util_pdf_html=>ty_s_list.
+        DATA temp5 TYPE xsdboolean.
+          FIELD-SYMBOLS <list> TYPE zabaputil_cl_util_pdf_html=>ty_s_list.
+          DATA temp11 TYPE string.
+    DATA lv_color TYPE string.
+      DATA temp12 LIKE LINE OF mt_markup.
+        DATA lv_from TYPE i.
+        DATA lv_markup LIKE LINE OF mt_markup.
 
     " inside head, style, script or title nothing is read
     IF mv_skip > 0.
       IF name = `head` OR name = `style` OR name = `script` OR name = `title`.
         mv_skip = mv_skip + 1.
-        mv_in_title = xsdbool( name = `title` ).
+        temp3 = boolc( name = `title` ).
+        mv_in_title = temp3.
       ENDIF.
       RETURN.
     ENDIF.
     IF name = `head` OR name = `style` OR name = `script` OR name = `title`.
       mv_skip = 1.
-      mv_in_title = xsdbool( name = `title` ).
+      temp4 = boolc( name = `title` ).
+      mv_in_title = temp4.
       RETURN.
     ENDIF.
 
@@ -693,7 +739,13 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     " a paragraph that was not closed ends where the next one starts,
     " and so does an item of a list
     IF ( name = `p` OR name = `li` ) AND mt_open IS NOT INITIAL.
-      IF mt_open[ lines( mt_open ) ]-name = name.
+      temp8 = sy-tabix.
+      READ TABLE mt_open INDEX lines( mt_open ) ASSIGNING <temp7>.
+      sy-tabix = temp8.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      IF <temp7>-name = name.
         pop( ).
       ENDIF.
     ENDIF.
@@ -706,8 +758,8 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     ls_open-tag = mv_tag.
     ls_open-heading = mv_heading.
 
-    DATA(lv_step) = mv_size * 18 / 10 / mv_scale.
-    DATA(lo_struct) = mo_pdf->structure( ).
+    lv_step = mv_size * 18 / 10 / mv_scale.
+    lo_struct = mo_pdf->structure( ).
 
     IF ls_open-block = abap_true.
       flush( ).
@@ -733,13 +785,21 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
         " as a browser sizes them: 2, 1.5, 1.17, 1, 0.83 and 0.67 of the text
         " in a variable of its own: the 7.02 downport loses what stands
         " behind a SWITCH in a calculation
-        DATA(lv_percent) = SWITCH i( name
-                                     WHEN `h1` THEN 200
-                                     WHEN `h2` THEN 150
-                                     WHEN `h3` THEN 117
-                                     WHEN `h4` THEN 100
-                                     WHEN `h5` THEN 83
-                                     ELSE 67 ).
+        CASE name.
+          WHEN `h1`.
+            temp9 = 200.
+          WHEN `h2`.
+            temp9 = 150.
+          WHEN `h3`.
+            temp9 = 117.
+          WHEN `h4`.
+            temp9 = 100.
+          WHEN `h5`.
+            temp9 = 83.
+          WHEN OTHERS.
+            temp9 = 67.
+        ENDCASE.
+        lv_percent = temp9.
         mv_block = mv_size * lv_percent / 100.
         mv_tag = to_upper( name ).
         mv_heading = abap_true.
@@ -754,24 +814,30 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
         mo_layout->indent( val   = lv_step
                            right = mv_rtl ).
         ls_open-indent = lv_step.
-        INSERT VALUE #( ordered = xsdbool( name = `ol` )
-                        right   = mv_rtl ) INTO TABLE mt_list.
+        CLEAR temp10.
+        temp5 = boolc( name = `ol` ).
+        temp10-ordered = temp5.
+        temp10-right = mv_rtl.
+        INSERT temp10 INTO TABLE mt_list.
         lo_struct->open( tag = `L` ).
       WHEN `li`.
         " its number or its bullet, written with its first line
         IF mt_list IS NOT INITIAL.
-          ASSIGN mt_list[ lines( mt_list ) ] TO FIELD-SYMBOL(<list>).
+          READ TABLE mt_list INDEX lines( mt_list ) ASSIGNING <list>.
           <list>-count = <list>-count + 1.
-          mv_label = COND #( WHEN <list>-ordered = abap_true
-                             THEN |{ <list>-count }.|
-                             ELSE zabaputil_cl_util_pdf_font_std=>char( 8226 ) ).
+          IF <list>-ordered = abap_true.
+            temp11 = |{ <list>-count }.|.
+          ELSE.
+            temp11 = zabaputil_cl_util_pdf_font_std=>char( 8226 ).
+          ENDIF.
+          mv_label = temp11.
           lo_struct->open( tag = `LI` ).
           ls_open-item = abap_true.
         ENDIF.
     ENDCASE.
 
     " a colour of its own
-    DATA(lv_color) = color_value( style_value( style = attribute( attrs = attrs
+    lv_color = color_value( style_value( style = attribute( attrs = attrs
                                                                   name  = `style` )
                                                name  = `color` ) ).
     IF lv_color IS INITIAL AND name = `font`.
@@ -779,7 +845,8 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
                                          name  = `color` ) ).
     ENDIF.
     IF lv_color IS NOT INITIAL.
-      INSERT |color={ lv_color }| INTO TABLE mt_markup.
+      temp12 = |color={ lv_color }|.
+      INSERT temp12 INTO TABLE mt_markup.
       ls_open-markup = ls_open-markup + 1.
     ENDIF.
 
@@ -794,8 +861,8 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
           mv_inline = mv_inline && ` `.
           mv_blank = abap_false.
         ENDIF.
-        DATA(lv_from) = lines( mt_markup ) - ls_open-markup + 1.
-        LOOP AT mt_markup INTO DATA(lv_markup) FROM lv_from.
+        lv_from = lines( mt_markup ) - ls_open-markup + 1.
+        LOOP AT mt_markup INTO lv_markup FROM lv_from.
           mv_inline = |{ mv_inline }<{ lv_markup }>|.
         ENDLOOP.
       ENDIF.
@@ -806,6 +873,9 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD close_tag.
+    DATA lv_index TYPE i.
+      FIELD-SYMBOLS <temp13> LIKE LINE OF mt_open.
+      DATA temp14 LIKE sy-tabix.
 
     IF mv_skip > 0.
       IF name = `head` OR name = `style` OR name = `script` OR name = `title`.
@@ -824,9 +894,15 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
     " the element this closes, and everything that was opened in it; a
     " closing tag without an opening one is nothing
-    DATA(lv_index) = lines( mt_open ).
+    lv_index = lines( mt_open ).
     WHILE lv_index >= 1.
-      IF mt_open[ lv_index ]-name = name.
+      temp14 = sy-tabix.
+      READ TABLE mt_open INDEX lv_index ASSIGNING <temp13>.
+      sy-tabix = temp14.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      IF <temp13>-name = name.
         EXIT.
       ENDIF.
       lv_index = lv_index - 1.
@@ -846,24 +922,51 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
   METHOD pop.
 
-    DATA(lv_last) = lines( mt_open ).
+    DATA lv_last TYPE i.
+    DATA ls_open LIKE LINE OF mt_open.
+    FIELD-SYMBOLS <temp1> LIKE LINE OF mt_open.
+    DATA temp2 LIKE sy-tabix.
+      DATA lv_count LIKE ls_open-markup.
+      DATA lv_at TYPE i.
+        DATA lv_markup LIKE LINE OF mt_markup.
+        FIELD-SYMBOLS <temp3> LIKE LINE OF mt_markup.
+        DATA temp4 LIKE sy-tabix.
+        DATA temp15 TYPE string.
+          FIELD-SYMBOLS <temp16> LIKE LINE OF mt_list.
+          DATA temp17 LIKE sy-tabix.
+    lv_last = lines( mt_open ).
     IF lv_last = 0.
       RETURN.
     ENDIF.
-    DATA(ls_open) = mt_open[ lv_last ].
+    temp2 = sy-tabix.
+    READ TABLE mt_open INDEX lv_last ASSIGNING <temp1>.
+    sy-tabix = temp2.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    ls_open = <temp1>.
     DELETE mt_open INDEX lv_last.
 
     IF ls_open-block = abap_true.
       flush( ).
     ELSE.
       " the markup of an element in the line ends in the line
-      DATA(lv_count) = ls_open-markup.
-      DATA(lv_at) = lines( mt_markup ).
+      lv_count = ls_open-markup.
+      lv_at = lines( mt_markup ).
       WHILE lv_count > 0 AND lv_at >= 1.
-        DATA(lv_markup) = mt_markup[ lv_at ].
-        mv_inline = COND #( WHEN strlen( lv_markup ) > 5 AND lv_markup CP `color=*`
-                            THEN |{ mv_inline }</color>|
-                            ELSE |{ mv_inline }</{ lv_markup }>| ).
+        temp4 = sy-tabix.
+        READ TABLE mt_markup INDEX lv_at ASSIGNING <temp3>.
+        sy-tabix = temp4.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_markup = <temp3>.
+        IF strlen( lv_markup ) > 5 AND lv_markup CP `color=*`.
+          temp15 = |{ mv_inline }</color>|.
+        ELSE.
+          temp15 = |{ mv_inline }</{ lv_markup }>|.
+        ENDIF.
+        mv_inline = temp15.
         lv_at = lv_at - 1.
         lv_count = lv_count - 1.
       ENDWHILE.
@@ -894,8 +997,14 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
                        val2 = mv_size / 2 ).
       WHEN `ul` OR `ol`.
         IF mt_list IS NOT INITIAL.
+          temp17 = sy-tabix.
+          READ TABLE mt_list INDEX lines( mt_list ) ASSIGNING <temp16>.
+          sy-tabix = temp17.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
           mo_layout->indent( val   = 0 - ls_open-indent
-                             right = mt_list[ lines( mt_list ) ]-right ).
+                             right = <temp16>-right ).
           DELETE mt_list INDEX lines( mt_list ).
         ENDIF.
         mo_pdf->structure( )->close( ).
@@ -912,7 +1021,8 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
   METHOD openers.
 
-    LOOP AT mt_markup INTO DATA(lv_markup).
+    DATA lv_markup LIKE LINE OF mt_markup.
+    LOOP AT mt_markup INTO lv_markup.
       result = |{ result }<{ lv_markup }>|.
     ENDLOOP.
 
@@ -920,9 +1030,19 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
   METHOD closers.
 
-    DATA(lv_index) = lines( mt_markup ).
+    DATA lv_index TYPE i.
+      DATA lv_markup LIKE LINE OF mt_markup.
+      FIELD-SYMBOLS <temp5> LIKE LINE OF mt_markup.
+      DATA temp6 LIKE sy-tabix.
+    lv_index = lines( mt_markup ).
     WHILE lv_index >= 1.
-      DATA(lv_markup) = mt_markup[ lv_index ].
+      temp6 = sy-tabix.
+      READ TABLE mt_markup INDEX lv_index ASSIGNING <temp5>.
+      sy-tabix = temp6.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_markup = <temp5>.
       IF strlen( lv_markup ) > 5 AND lv_markup CP `color=*`.
         result = |{ result }</color>|.
       ELSE.
@@ -935,18 +1055,21 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
   METHOD block_attributes.
 
-    DATA(lv_style) = attribute( attrs = attrs
+    DATA lv_style TYPE string.
+    DATA lv_align TYPE string.
+    DATA lv_break TYPE string.
+    lv_style = attribute( attrs = attrs
                                 name  = `style` ).
     IF to_lower( attribute( attrs = attrs
                             name  = `dir` ) ) = `rtl`.
       mv_rtl = abap_true.
       mv_align = `R`.
     ENDIF.
-    DATA(lv_align) = align_value( attrs ).
+    lv_align = align_value( attrs ).
     IF lv_align IS NOT INITIAL.
       mv_align = lv_align.
     ENDIF.
-    DATA(lv_break) = style_value( style = lv_style
+    lv_break = style_value( style = lv_style
                                   name  = `page-break-before` ).
     IF lv_break IS INITIAL.
       lv_break = style_value( style = lv_style
@@ -961,6 +1084,12 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD text_node.
+    DATA lv_text TYPE string.
+    DATA lv_lead TYPE abap_bool.
+    DATA temp6 TYPE xsdboolean.
+    DATA lv_trail TYPE abap_bool.
+    DATA temp7 TYPE xsdboolean.
+        DATA temp8 TYPE xsdboolean.
 
     IF mv_skip > 0.
       IF mv_in_title = abap_true.
@@ -969,14 +1098,14 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    DATA(lv_text) = collapse( val ).
+    lv_text = collapse( val ).
     IF lv_text IS INITIAL.
       RETURN.
     ENDIF.
-    DATA(lv_lead) = xsdbool( substring( val = lv_text
-                                        len = 1 ) = ` ` ).
-    DATA(lv_trail) = xsdbool( substring( val = lv_text
-                                         off = strlen( lv_text ) - 1 ) = ` ` ).
+    temp6 = boolc( substring( val = lv_text len = 1 ) = ` ` ).
+    lv_lead = temp6.
+    temp7 = boolc( substring( val = lv_text off = strlen( lv_text ) - 1 ) = ` ` ).
+    lv_trail = temp7.
     lv_text = entities( condense( lv_text ) ).
 
     " the text of a cell of a table: plain, the layout wraps it
@@ -985,7 +1114,8 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
         RETURN.
       ENDIF.
       IF lv_text IS INITIAL.
-        mv_blank = xsdbool( mv_cell IS NOT INITIAL ).
+        temp8 = boolc( mv_cell IS NOT INITIAL ).
+        mv_blank = temp8.
         RETURN.
       ENDIF.
       IF mv_cell IS NOT INITIAL AND ( lv_lead = abap_true OR mv_blank = abap_true ).
@@ -1045,6 +1175,14 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD flush.
+    DATA lv_text TYPE string.
+    DATA lv_tag LIKE mv_tag.
+      DATA lv_step TYPE f.
+      DATA lv_right LIKE abap_false.
+        FIELD-SYMBOLS <temp18> LIKE LINE OF mt_list.
+        DATA temp19 LIKE sy-tabix.
+      DATA lv_y TYPE f.
+      DATA temp20 TYPE string.
 
     mv_breaks = 0.
     IF mv_text = abap_false.
@@ -1054,7 +1192,7 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    DATA(lv_text) = mv_inline && closers( ).
+    lv_text = mv_inline && closers( ).
     IF mv_heading = abap_true.
       lv_text = |<b>{ lv_text }</b>|.
     ENDIF.
@@ -1063,21 +1201,32 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
                          size = mv_block ).
     mo_layout->set_color( mv_color ).
 
-    DATA(lv_tag) = mv_tag.
+    lv_tag = mv_tag.
     IF mv_label IS NOT INITIAL.
       " the number or the bullet stands in the margin the list moved, on
       " the line the item starts with
-      DATA(lv_step) = mv_size * 18 / 10 / mv_scale.
-      DATA(lv_right) = abap_false.
+      lv_step = mv_size * 18 / 10 / mv_scale.
+      lv_right = abap_false.
       IF mt_list IS NOT INITIAL.
-        lv_right = mt_list[ lines( mt_list ) ]-right.
+        temp19 = sy-tabix.
+        READ TABLE mt_list INDEX lines( mt_list ) ASSIGNING <temp18>.
+        sy-tabix = temp19.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_right = <temp18>-right.
       ENDIF.
       mo_layout->ensure_space( mv_block * 3 / 2 / mv_scale ).
-      DATA(lv_y) = mo_layout->y( ).
+      lv_y = mo_layout->y( ).
       mo_layout->indent( val   = 0 - lv_step * 7 / 10
                          right = lv_right ).
+      IF lv_right = abap_true.
+        temp20 = `R`.
+      ELSE.
+        temp20 = `L`.
+      ENDIF.
       mo_layout->text( val   = mv_label
-                       align = COND #( WHEN lv_right = abap_true THEN `R` ELSE `L` )
+                       align = temp20
                        tag   = `Lbl` ).
       mo_layout->indent( val   = lv_step * 7 / 10
                          right = lv_right ).
@@ -1103,9 +1252,17 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     DATA lv_h TYPE f.
 
     " an image that is in the HTML itself; nothing is fetched from anywhere
-    DATA(lv_src) = attribute( attrs = attrs
+    DATA lv_src TYPE string.
+    DATA lv_at TYPE i.
+    DATA lo_image TYPE REF TO zabaputil_cl_util_pdf_image.
+    DATA lv_width TYPE string.
+    DATA lv_height TYPE string.
+    DATA lv_y TYPE f.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_alt TYPE string.
+    lv_src = attribute( attrs = attrs
                               name  = `src` ).
-    DATA(lv_at) = find( val = lv_src
+    lv_at = find( val = lv_src
                         sub = `base64,` ).
     IF strlen( lv_src ) < 11 OR lv_at < 0.
       RETURN.
@@ -1114,14 +1271,14 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
                             len = 11 ) ) <> `data:image/`.
       RETURN.
     ENDIF.
-    DATA(lo_image) = mo_pdf->image( zabaputil_cl_util_pdf_context=>conv_decode_x_base64(
+    lo_image = mo_pdf->image( zabaputil_cl_util_pdf_context=>conv_decode_x_base64(
                                         substring( val = lv_src
                                                    off = lv_at + 7 ) ) ).
 
     " its size in pixels of the screen, 96 an inch; its own without
-    DATA(lv_width) = attribute( attrs = attrs
+    lv_width = attribute( attrs = attrs
                                 name  = `width` ).
-    DATA(lv_height) = attribute( attrs = attrs
+    lv_height = attribute( attrs = attrs
                                  name  = `height` ).
     IF lv_width IS NOT INITIAL AND lv_width CO `0123456789`.
       lv_w = lv_width.
@@ -1143,10 +1300,10 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     flush( ).
     gap( ).
     mo_layout->ensure_space( lv_h ).
-    DATA(lv_y) = mo_layout->y( ).
-    DATA(lo_page) = mo_layout->page( ).
+    lv_y = mo_layout->y( ).
+    lo_page = mo_layout->page( ).
     " a figure of the structure when the HTML says what it shows
-    DATA(lv_alt) = entities( attribute( attrs = attrs
+    lv_alt = entities( attribute( attrs = attrs
                                         name  = `alt` ) ).
     IF lv_alt IS NOT INITIAL.
       lo_page->tag_begin( tag = `Figure`
@@ -1167,6 +1324,7 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD table_tag.
+        DATA temp9 TYPE xsdboolean.
 
     IF name = `table`.
       IF close = abap_true.
@@ -1186,8 +1344,8 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
         mv_cell_open = abap_false.
         mv_row_open = abap_false.
         mv_blank = abap_false.
-        mv_table_rtl = xsdbool( mv_rtl = abap_true OR to_lower( attribute( attrs = attrs
-                                                                           name  = `dir` ) ) = `rtl` ).
+        temp9 = boolc( mv_rtl = abap_true OR to_lower( attribute( attrs = attrs name = `dir` ) ) = `rtl` ).
+        mv_table_rtl = temp9.
       ELSE.
         " a table in a cell is text of the cell
         mv_table = mv_table + 1.
@@ -1267,10 +1425,17 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
     DATA lt_column TYPE zabaputil_cl_util_pdf_layout=>ty_t_column.
     DATA ls_column TYPE zabaputil_cl_util_pdf_layout=>ty_s_column.
+    DATA lv_count TYPE i.
+    FIELD-SYMBOLS <row> LIKE LINE OF mt_row.
+        FIELD-SYMBOLS <temp21> LIKE LINE OF mt_title.
+        DATA temp22 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp23> LIKE LINE OF mt_column_align.
+        DATA temp24 LIKE sy-tabix.
+    DATA temp25 TYPE zabaputil_cl_util_pdf_layout=>ty_s_table_options.
 
     row_end( ).
-    DATA(lv_count) = lines( mt_title ).
-    LOOP AT mt_row ASSIGNING FIELD-SYMBOL(<row>).
+    lv_count = lines( mt_title ).
+    LOOP AT mt_row ASSIGNING <row>.
       lv_count = nmax( val1 = lv_count
                        val2 = lines( <row> ) ).
     ENDLOOP.
@@ -1283,10 +1448,22 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
       CLEAR ls_column.
       ls_column-name = |C{ sy-index }|.
       IF sy-index <= lines( mt_title ).
-        ls_column-title = mt_title[ sy-index ].
+        temp22 = sy-tabix.
+        READ TABLE mt_title INDEX sy-index ASSIGNING <temp21>.
+        sy-tabix = temp22.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        ls_column-title = <temp21>.
       ENDIF.
       IF sy-index <= lines( mt_column_align ).
-        ls_column-align = mt_column_align[ sy-index ].
+        temp24 = sy-tabix.
+        READ TABLE mt_column_align INDEX sy-index ASSIGNING <temp23>.
+        sy-tabix = temp24.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        ls_column-align = <temp23>.
       ENDIF.
       " justified is nothing a cell knows
       IF ls_column-align = `J`.
@@ -1299,10 +1476,12 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     mo_layout->set_font( font = mo_font
                          size = mv_size ).
     mo_layout->set_color( mv_color ).
+    CLEAR temp25.
+    temp25-rtl = mv_table_rtl.
     mo_layout->table_text( columns     = lt_column
                            rows        = mt_row
                            header_font = bold_font( )
-                           options     = VALUE #( rtl = mv_table_rtl ) ).
+                           options     = temp25 ).
     mv_drawn = abap_true.
     mv_gap = mv_size / 2.
     mv_inline = openers( ).
@@ -1338,8 +1517,11 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     DATA lv_end  TYPE i.
     DATA lv_rest TYPE string.
 
-    DATA(lv_low) = to_lower( attrs ).
-    DATA(lv_len) = strlen( lv_low ).
+    DATA lv_low TYPE string.
+    DATA lv_len TYPE i.
+      DATA lv_quote TYPE string.
+    lv_low = to_lower( attrs ).
+    lv_len = strlen( lv_low ).
     WHILE lv_off < lv_len.
       lv_at = find( val = lv_low
                     sub = name
@@ -1374,7 +1556,7 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
         RETURN.
       ENDIF.
       " in quotes of either kind, or up to the next blank
-      DATA(lv_quote) = substring( val = lv_rest
+      lv_quote = substring( val = lv_rest
                                   len = 1 ).
       IF lv_quote = `"` OR lv_quote = `'`.
         lv_rest = substring( val = lv_rest
@@ -1409,8 +1591,11 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     DATA lv_key   TYPE string.
     DATA lv_value TYPE string.
 
-    SPLIT style AT `;` INTO TABLE DATA(lt_part).
-    LOOP AT lt_part INTO DATA(lv_part).
+    TYPES temp3 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_part TYPE temp3.
+    DATA lv_part LIKE LINE OF lt_part.
+    SPLIT style AT `;` INTO TABLE lt_part.
+    LOOP AT lt_part INTO lv_part.
       CLEAR lv_key.
       CLEAR lv_value.
       SPLIT lv_part AT `:` INTO lv_key lv_value.
@@ -1423,7 +1608,9 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
 
   METHOD color_value.
 
-    DATA(lv_value) = to_upper( condense( val ) ).
+    DATA lv_value TYPE string.
+    DATA temp26 TYPE string.
+    lv_value = to_upper( condense( val ) ).
     IF lv_value IS INITIAL.
       RETURN.
     ENDIF.
@@ -1440,40 +1627,66 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
       ENDIF.
       RETURN.
     ENDIF.
-    result = SWITCH #( lv_value
-                       WHEN `BLACK`   THEN `000000`
-                       WHEN `WHITE`   THEN `FFFFFF`
-                       WHEN `RED`     THEN `FF0000`
-                       WHEN `GREEN`   THEN `008000`
-                       WHEN `BLUE`    THEN `0000FF`
-                       WHEN `GRAY`    THEN `808080`
-                       WHEN `GREY`    THEN `808080`
-                       WHEN `SILVER`  THEN `C0C0C0`
-                       WHEN `YELLOW`  THEN `FFFF00`
-                       WHEN `ORANGE`  THEN `FFA500`
-                       WHEN `NAVY`    THEN `000080`
-                       WHEN `MAROON`  THEN `800000`
-                       WHEN `PURPLE`  THEN `800080`
-                       WHEN `TEAL`    THEN `008080`
-                       ELSE `` ).
+    CASE lv_value.
+      WHEN `BLACK`.
+        temp26 = `000000`.
+      WHEN `WHITE`.
+        temp26 = `FFFFFF`.
+      WHEN `RED`.
+        temp26 = `FF0000`.
+      WHEN `GREEN`.
+        temp26 = `008000`.
+      WHEN `BLUE`.
+        temp26 = `0000FF`.
+      WHEN `GRAY`.
+        temp26 = `808080`.
+      WHEN `GREY`.
+        temp26 = `808080`.
+      WHEN `SILVER`.
+        temp26 = `C0C0C0`.
+      WHEN `YELLOW`.
+        temp26 = `FFFF00`.
+      WHEN `ORANGE`.
+        temp26 = `FFA500`.
+      WHEN `NAVY`.
+        temp26 = `000080`.
+      WHEN `MAROON`.
+        temp26 = `800000`.
+      WHEN `PURPLE`.
+        temp26 = `800080`.
+      WHEN `TEAL`.
+        temp26 = `008080`.
+      WHEN OTHERS.
+        temp26 = ``.
+    ENDCASE.
+    result = temp26.
 
   ENDMETHOD.
 
   METHOD align_value.
 
-    DATA(lv_align) = style_value( style = attribute( attrs = attrs
+    DATA lv_align TYPE string.
+    DATA temp27 TYPE string.
+    lv_align = style_value( style = attribute( attrs = attrs
                                                      name  = `style` )
                                   name  = `text-align` ).
     IF lv_align IS INITIAL.
       lv_align = to_lower( attribute( attrs = attrs
                                       name  = `align` ) ).
     ENDIF.
-    result = SWITCH #( lv_align
-                       WHEN `left`    THEN `L`
-                       WHEN `center`  THEN `C`
-                       WHEN `right`   THEN `R`
-                       WHEN `justify` THEN `J`
-                       ELSE `` ).
+    CASE lv_align.
+      WHEN `left`.
+        temp27 = `L`.
+      WHEN `center`.
+        temp27 = `C`.
+      WHEN `right`.
+        temp27 = `R`.
+      WHEN `justify`.
+        temp27 = `J`.
+      WHEN OTHERS.
+        temp27 = ``.
+    ENDCASE.
+    result = temp27.
 
   ENDMETHOD.
 
@@ -1510,6 +1723,12 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     DATA lv_name TYPE string.
     DATA lv_code TYPE i.
     DATA lv_x    TYPE x LENGTH 4.
+    DATA lv_named TYPE string.
+    DATA lv_len TYPE i.
+          DATA lv_hex TYPE string.
+          DATA lv_digits TYPE string.
+          DATA lv_at TYPE i.
+            DATA lv_value TYPE string.
 
     IF val NA `&`.
       result = val.
@@ -1517,7 +1736,7 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
     ENDIF.
 
     " the entities that are named here; any other stays as it is written
-    DATA(lv_named) = ` amp=38 lt=60 gt=62 quot=34 apos=39 nbsp=160 euro=8364 copy=169 reg=174 trade=8482 ` &&
+    lv_named = ` amp=38 lt=60 gt=62 quot=34 apos=39 nbsp=160 euro=8364 copy=169 reg=174 trade=8482 ` &&
                      `ndash=8211 mdash=8212 hellip=8230 laquo=171 raquo=187 bull=8226 middot=183 deg=176 ` &&
                      `sect=167 para=182 times=215 divide=247 plusmn=177 frac12=189 pound=163 yen=165 cent=162 ` &&
                      `lsquo=8216 rsquo=8217 ldquo=8220 rdquo=8221 bdquo=8222 sbquo=8218 ` &&
@@ -1525,7 +1744,7 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
                      `eacute=233 egrave=232 ecirc=234 agrave=224 aacute=225 acirc=226 ccedil=231 ` &&
                      `iacute=237 oacute=243 uacute=250 ntilde=241 aring=229 oslash=248 aelig=230 `.
 
-    DATA(lv_len) = strlen( val ).
+    lv_len = strlen( val ).
     WHILE lv_off < lv_len.
       lv_amp = find( val = val
                      sub = `&`
@@ -1548,7 +1767,7 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
         IF strlen( lv_name ) > 2 AND to_lower( substring( val = lv_name
                                                           len = 2 ) ) = `#x`.
           " in hex, up to eight digits
-          DATA(lv_hex) = to_upper( substring( val = lv_name
+          lv_hex = to_upper( substring( val = lv_name
                                               off = 2 ) ).
           IF lv_hex CO `0123456789ABCDEF` AND strlen( lv_hex ) <= 6.
             lv_hex = repeat( val = `0`
@@ -1558,17 +1777,17 @@ CLASS zabaputil_cl_util_pdf_html IMPLEMENTATION.
           ENDIF.
         ELSEIF strlen( lv_name ) > 1 AND substring( val = lv_name
                                                    len = 1 ) = `#`.
-          DATA(lv_digits) = substring( val = lv_name
+          lv_digits = substring( val = lv_name
                                        off = 1 ).
           IF lv_digits CO `0123456789` AND strlen( lv_digits ) <= 7.
             lv_code = lv_digits.
           ENDIF.
         ELSE.
-          DATA(lv_at) = find( val  = lv_named
+          lv_at = find( val  = lv_named
                               sub  = | { lv_name }=|
                               case = abap_true ).
           IF lv_at >= 0 AND lv_name CO `abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`.
-            DATA(lv_value) = substring( val = lv_named
+            lv_value = substring( val = lv_named
                                         off = lv_at + strlen( lv_name ) + 2 ).
             lv_value = substring_before( val = lv_value
                                          sub = ` ` ).

@@ -199,8 +199,8 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
         "! on a tagged page: the Link element of the structure
         element TYPE i,
       END OF ty_s_goto.
-    TYPES ty_t_element TYPE STANDARD TABLE OF i WITH EMPTY KEY.
-    TYPES ty_t_goto TYPE STANDARD TABLE OF ty_s_goto WITH EMPTY KEY.
+    TYPES ty_t_element TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+    TYPES ty_t_goto TYPE STANDARD TABLE OF ty_s_goto WITH DEFAULT KEY.
 
     "! An area that leads to a page of the document when it is clicked -
     "! a table of contents. It draws nothing
@@ -360,7 +360,7 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
         height  TYPE f,
         size    TYPE f,
       END OF ty_s_field.
-    TYPES ty_t_field TYPE STANDARD TABLE OF ty_s_field WITH EMPTY KEY.
+    TYPES ty_t_field TYPE STANDARD TABLE OF ty_s_field WITH DEFAULT KEY.
 
     "! A text field of a fillable form, in Helvetica
     "! @parameter name  | the name of the field, unique in the document
@@ -633,6 +633,8 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD tag_begin.
+    DATA lv_element LIKE id.
+    DATA temp17 LIKE LINE OF mt_content.
 
     result = me.
     IF mo_struct IS NOT BOUND.
@@ -644,7 +646,7 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     ENDIF.
     artifact_end( ).
 
-    DATA(lv_element) = id.
+    lv_element = id.
     IF lv_element < 1 AND tag IS NOT INITIAL.
       lv_element = mo_struct->add( tag = tag
                                    alt = alt ).
@@ -654,7 +656,8 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     mo_struct->content( id   = lv_element
                         page = me
                         mcid = mv_mcid ).
-    INSERT |/{ mo_struct->tag( lv_element ) } << /MCID { mv_mcid } >> BDC| INTO TABLE mt_content.
+    temp17 = |/{ mo_struct->tag( lv_element ) } << /MCID { mv_mcid } >> BDC|.
+    INSERT temp17 INTO TABLE mt_content.
     mv_mcid = mv_mcid + 1.
 
   ENDMETHOD.
@@ -739,7 +742,8 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
 
   METHOD paint.
 
-    DATA(lv_style) = to_upper( style ).
+    DATA lv_style TYPE string.
+    lv_style = to_upper( style ).
     CASE lv_style.
       WHEN `F`.
         result = `f`.
@@ -829,6 +833,16 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
 
     DATA lv_x    TYPE f.
     DATA lv_show TYPE string.
+    DATA temp18 TYPE string.
+    DATA lv_text LIKE temp18.
+    DATA lv_align TYPE string.
+    DATA lo_std TYPE REF TO zabaputil_cl_util_pdf_font_std.
+      DATA lt_part TYPE zabaputil_cl_util_pdf_font_std=>ty_t_part.
+      FIELD-SYMBOLS <temp19> LIKE LINE OF lt_part.
+      DATA temp20 LIKE sy-tabix.
+        DATA ls_part LIKE LINE OF lt_part.
+          DATA temp21 TYPE REF TO zabaputil_if_util_pdf_font.
+          DATA lo_font LIKE temp21.
 
     result = me.
     IF mo_font IS NOT BOUND.
@@ -837,7 +851,8 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
           val = `PDF: set a font before a text is measured or written (set_font)`.
     ENDIF.
 
-    DATA(lv_text) = CONV string( val ).
+    temp18 = val.
+    lv_text = temp18.
     IF lv_text IS INITIAL.
       RETURN.
     ENDIF.
@@ -853,7 +868,7 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     ENDIF.
 
     lv_x = x.
-    DATA(lv_align) = to_upper( align ).
+    lv_align = to_upper( align ).
     CASE lv_align.
       WHEN `R`.
         lv_x = lv_x - mo_font->width( val  = lv_text
@@ -865,16 +880,28 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
 
     " a standard font with a fallback font: the characters it does not
     " have are written in the other one, piece by piece
-    DATA lo_std TYPE REF TO zabaputil_cl_util_pdf_font_std.
     TRY.
         lo_std ?= mo_font.
       CATCH cx_sy_move_cast_error ##NO_HANDLER.
     ENDTRY.
     IF lo_std IS BOUND AND lo_std->fallback( ) IS BOUND.
-      DATA(lt_part) = lo_std->parts( lv_text ).
-      IF lines( lt_part ) > 1 OR lt_part[ 1 ]-fallback = abap_true.
-        LOOP AT lt_part INTO DATA(ls_part).
-          DATA(lo_font) = COND #( WHEN ls_part-fallback = abap_true THEN lo_std->fallback( ) ELSE mo_font ).
+      lt_part = lo_std->parts( lv_text ).
+      IF NOT ( lines( lt_part ) > 1 ).
+        temp20 = sy-tabix.
+        READ TABLE lt_part INDEX 1 ASSIGNING <temp19>.
+        sy-tabix = temp20.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+      ENDIF.
+      IF lines( lt_part ) > 1 OR <temp19>-fallback = abap_true.
+        LOOP AT lt_part INTO ls_part.
+          IF ls_part-fallback = abap_true.
+            temp21 = lo_std->fallback( ).
+          ELSE.
+            temp21 = mo_font.
+          ENDIF.
+          lo_font = temp21.
           lv_show = |BT /{ lo_font->resource( ) } { zabaputil_cl_util_pdf_writer=>num( mv_font_size ) } Tf | &&
                     |{ px( lv_x ) } { py( y ) } Td { lo_font->encode( ls_part-text ) } Tj ET|.
           IF mv_text_color = mv_fill_color.
@@ -905,19 +932,22 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     DATA lv_y TYPE f.
     DATA lv_w TYPE f.
     DATA lv_h TYPE f.
+    DATA lv_element TYPE i.
+    DATA temp22 TYPE zabaputil_cl_util_pdf_page=>ty_s_goto.
 
     lv_x = x.
     lv_y = y.
     lv_w = w.
     lv_h = h.
-    DATA lv_element TYPE i.
     IF mo_struct IS BOUND.
       lv_element = mo_struct->add( `Link` ).
     ENDIF.
-    INSERT VALUE #( rect    = |{ px( lv_x ) } { py( lv_y + lv_h ) } { px( lv_x + lv_w ) } { py( lv_y ) }|
-                    page    = page
-                    y       = target_y
-                    element = lv_element ) INTO TABLE mt_goto.
+    CLEAR temp22.
+    temp22-rect = |{ px( lv_x ) } { py( lv_y + lv_h ) } { px( lv_x + lv_w ) } { py( lv_y ) }|.
+    temp22-page = page.
+    temp22-y = target_y.
+    temp22-element = lv_element.
+    INSERT temp22 INTO TABLE mt_goto.
     result = me.
 
   ENDMETHOD.
@@ -986,6 +1016,7 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     DATA lv_sx TYPE f.
     DATA lv_sy TYPE f.
     DATA lv_y  TYPE f.
+    DATA temp23 TYPE f.
 
     " in points: the size asked for, or the page's own
     lv_w = w.
@@ -1006,8 +1037,9 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     lv_y = mv_height - lv_y * mv_scale - lv_h.
 
     " the box of the page moved to the lower left corner of the place
+    temp23 = x.
     emit( |q { zabaputil_cl_util_pdf_writer=>num( lv_sx ) } 0 0 { zabaputil_cl_util_pdf_writer=>num( lv_sy ) } | &&
-          |{ zabaputil_cl_util_pdf_writer=>num( CONV f( x ) * mv_scale - page->origin_x( ) * lv_sx ) } | &&
+          |{ zabaputil_cl_util_pdf_writer=>num( temp23 * mv_scale - page->origin_x( ) * lv_sx ) } | &&
           |{ zabaputil_cl_util_pdf_writer=>num( lv_y - page->origin_y( ) * lv_sy ) } cm /{ page->resource( ) } Do Q| ).
     result = me.
 
@@ -1018,9 +1050,12 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     " drawn first: what the page draws covers it. Tagged, it is an
     " artifact of its own in front - whatever is open at the end of the
     " page stays open there
-    DATA(lt_content) = mt_content.
-    DATA(lv_artifact) = mv_artifact.
-    DATA(lv_marked) = mv_marked.
+    DATA lt_content LIKE mt_content.
+    DATA lv_artifact LIKE mv_artifact.
+    DATA lv_marked LIKE mv_marked.
+    lt_content = mt_content.
+    lv_artifact = mv_artifact.
+    lv_marked = mv_marked.
     CLEAR mt_content.
     mv_artifact = abap_false.
     mv_marked = 0.
@@ -1045,9 +1080,18 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
 
   METHOD restore.
 
-    DATA(lv_saved) = lines( mt_fill_saved ).
+    DATA lv_saved TYPE i.
+      FIELD-SYMBOLS <temp24> LIKE LINE OF mt_fill_saved.
+      DATA temp25 LIKE sy-tabix.
+    lv_saved = lines( mt_fill_saved ).
     IF lv_saved > 0.
-      mv_fill_color = mt_fill_saved[ lv_saved ].
+      temp25 = sy-tabix.
+      READ TABLE mt_fill_saved INDEX lv_saved ASSIGNING <temp24>.
+      sy-tabix = temp25.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      mv_fill_color = <temp24>.
       DELETE mt_fill_saved INDEX lv_saved.
     ENDIF.
     artifact_end( ).
@@ -1099,6 +1143,9 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     DATA lv_stroke      TYPE f.
     DATA lv_fill_name   TYPE i.
     DATA lv_stroke_name TYPE i.
+    DATA lv_name TYPE string.
+    DATA lv_entry TYPE string.
+    DATA temp26 LIKE sy-subrc.
 
     lv_fill = nmax( val1 = 0
                     val2 = nmin( val1 = 1
@@ -1114,9 +1161,11 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     " a graphics state per pair of values, named after them
     lv_fill_name = round( val = lv_fill * 1000 dec = 0 ).
     lv_stroke_name = round( val = lv_stroke * 1000 dec = 0 ).
-    DATA(lv_name) = |GS{ lv_fill_name }_{ lv_stroke_name }|.
-    DATA(lv_entry) = |{ lv_name } { zabaputil_cl_util_pdf_writer=>num( lv_fill ) } { zabaputil_cl_util_pdf_writer=>num( lv_stroke ) }|.
-    IF NOT line_exists( mt_alpha[ table_line = lv_entry ] ).
+    lv_name = |GS{ lv_fill_name }_{ lv_stroke_name }|.
+    lv_entry = |{ lv_name } { zabaputil_cl_util_pdf_writer=>num( lv_fill ) } { zabaputil_cl_util_pdf_writer=>num( lv_stroke ) }|.
+    READ TABLE mt_alpha WITH KEY table_line = lv_entry TRANSPORTING NO FIELDS.
+    temp26 = sy-subrc.
+    IF NOT temp26 = 0.
       INSERT lv_entry INTO TABLE mt_alpha.
     ENDIF.
     emit_state( |/{ lv_name } gs| ).
@@ -1242,6 +1291,10 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     DATA lv_x   TYPE f.
     DATA lv_y   TYPE f.
     DATA lv_off TYPE f.
+    DATA temp27 TYPE string.
+    DATA lv_text LIKE temp27.
+    DATA lv_align TYPE string.
+    DATA lv_show TYPE string.
 
     result = me.
     IF mo_font IS NOT BOUND.
@@ -1249,7 +1302,8 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
         EXPORTING
           val = `PDF: set a font before a text is measured or written (set_font)`.
     ENDIF.
-    DATA(lv_text) = CONV string( val ).
+    temp27 = val.
+    lv_text = temp27.
     IF lv_text IS INITIAL.
       RETURN.
     ENDIF.
@@ -1266,7 +1320,7 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     lv_sin = sin( lv_rad ).
 
     " the start of the text, moved back along its direction to centre or end it
-    DATA(lv_align) = to_upper( align ).
+    lv_align = to_upper( align ).
     CASE lv_align.
       WHEN `R`.
         lv_off = mo_font->width( val  = lv_text
@@ -1280,7 +1334,7 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     lv_y = y.
     lv_y = mv_height - lv_y * mv_scale - lv_off * lv_sin.
 
-    DATA(lv_show) = |BT /{ mo_font->resource( ) } { zabaputil_cl_util_pdf_writer=>num( mv_font_size ) } Tf | &&
+    lv_show = |BT /{ mo_font->resource( ) } { zabaputil_cl_util_pdf_writer=>num( mv_font_size ) } Tf | &&
                     |{ zabaputil_cl_util_pdf_writer=>num( lv_cos ) } { zabaputil_cl_util_pdf_writer=>num( lv_sin ) } | &&
                     |{ zabaputil_cl_util_pdf_writer=>num( 0 - lv_sin ) } { zabaputil_cl_util_pdf_writer=>num( lv_cos ) } | &&
                     |{ zabaputil_cl_util_pdf_writer=>num( lv_x ) } { zabaputil_cl_util_pdf_writer=>num( lv_y ) } Tm | &&
@@ -1323,6 +1377,16 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     DATA lv_ky TYPE f.
     " the distance of the control points that comes closest to a circle
     CONSTANTS lc_kappa TYPE f VALUE '0.5523'.
+    DATA lv_left TYPE string.
+    DATA lv_right TYPE string.
+    DATA lv_top TYPE string.
+    DATA lv_bottom TYPE string.
+    DATA lv_mid_x TYPE string.
+    DATA lv_mid_y TYPE string.
+    DATA lv_x_minus TYPE string.
+    DATA lv_x_plus TYPE string.
+    DATA lv_y_minus TYPE string.
+    DATA lv_y_plus TYPE string.
 
     " everything in points, y from the bottom
     lv_cx = x.
@@ -1341,16 +1405,16 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     lv_kx = lv_rx * lc_kappa.
     lv_ky = lv_ry * lc_kappa.
 
-    DATA(lv_left) = zabaputil_cl_util_pdf_writer=>num( lv_cx - lv_rx ).
-    DATA(lv_right) = zabaputil_cl_util_pdf_writer=>num( lv_cx + lv_rx ).
-    DATA(lv_top) = zabaputil_cl_util_pdf_writer=>num( lv_cy + lv_ry ).
-    DATA(lv_bottom) = zabaputil_cl_util_pdf_writer=>num( lv_cy - lv_ry ).
-    DATA(lv_mid_x) = zabaputil_cl_util_pdf_writer=>num( lv_cx ).
-    DATA(lv_mid_y) = zabaputil_cl_util_pdf_writer=>num( lv_cy ).
-    DATA(lv_x_minus) = zabaputil_cl_util_pdf_writer=>num( lv_cx - lv_kx ).
-    DATA(lv_x_plus) = zabaputil_cl_util_pdf_writer=>num( lv_cx + lv_kx ).
-    DATA(lv_y_minus) = zabaputil_cl_util_pdf_writer=>num( lv_cy - lv_ky ).
-    DATA(lv_y_plus) = zabaputil_cl_util_pdf_writer=>num( lv_cy + lv_ky ).
+    lv_left = zabaputil_cl_util_pdf_writer=>num( lv_cx - lv_rx ).
+    lv_right = zabaputil_cl_util_pdf_writer=>num( lv_cx + lv_rx ).
+    lv_top = zabaputil_cl_util_pdf_writer=>num( lv_cy + lv_ry ).
+    lv_bottom = zabaputil_cl_util_pdf_writer=>num( lv_cy - lv_ry ).
+    lv_mid_x = zabaputil_cl_util_pdf_writer=>num( lv_cx ).
+    lv_mid_y = zabaputil_cl_util_pdf_writer=>num( lv_cy ).
+    lv_x_minus = zabaputil_cl_util_pdf_writer=>num( lv_cx - lv_kx ).
+    lv_x_plus = zabaputil_cl_util_pdf_writer=>num( lv_cx + lv_kx ).
+    lv_y_minus = zabaputil_cl_util_pdf_writer=>num( lv_cy - lv_ky ).
+    lv_y_plus = zabaputil_cl_util_pdf_writer=>num( lv_cy + lv_ky ).
 
     emit( |{ lv_right } { lv_mid_y } m | &&
           |{ lv_right } { lv_y_plus } { lv_x_plus } { lv_top } { lv_mid_x } { lv_top } c | &&
@@ -1396,13 +1460,14 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     DATA lv_h TYPE f.
     DATA lv_x TYPE f.
     DATA lv_w TYPE f.
+    DATA lv_contents TYPE string.
+    DATA temp28 LIKE LINE OF mt_annotation.
 
     lv_x = x.
     lv_y = y.
     lv_w = w.
     lv_h = h.
     " tagged: the link is an element of the structure, and says what it is
-    DATA lv_contents TYPE string.
     IF mo_struct IS BOUND.
       lv_contents = alt.
       IF lv_contents IS INITIAL.
@@ -1412,16 +1477,19 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
       INSERT mo_struct->add( `Link` ) INTO TABLE mt_annotation_element.
     ENDIF.
     " the address as a hex string: nothing in it has to be escaped
-    INSERT |<< /Type /Annot /Subtype /Link /Rect [{ px( lv_x ) } { py( lv_y + lv_h ) } | &&
-           |{ px( lv_x + lv_w ) } { py( lv_y ) }] /Border [0 0 0]{ lv_contents } | &&
-           |/A << /S /URI /URI <{ zabaputil_cl_util_pdf_writer=>hex( url ) }> >> >>| INTO TABLE mt_annotation.
+    temp28 = |<< /Type /Annot /Subtype /Link /Rect [{ px( lv_x ) } { py( lv_y + lv_h ) } | &&
+|{ px( lv_x + lv_w ) } { py( lv_y ) }] /Border [0 0 0]{ lv_contents } | &&
+|/A << /S /URI /URI <{ zabaputil_cl_util_pdf_writer=>hex( url ) }> >> >>|.
+    INSERT temp28 INTO TABLE mt_annotation.
     result = me.
 
   ENDMETHOD.
 
   METHOD raw.
 
-    emit( CONV string( val ) ).
+    DATA temp29 TYPE string.
+    temp29 = val.
+    emit( temp29 ).
     result = me.
 
   ENDMETHOD.

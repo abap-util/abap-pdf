@@ -153,25 +153,36 @@ CLASS ltcl_reader IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD imported.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( )->background( lo_pdf->import_page( content ) ).
     result = lo_pdf->render( ).
   ENDMETHOD.
 
   METHOD assert_page.
     " a form in the size of A5, its resources with the font copied
-    cl_abap_unit_assert=>assert_true( xsdbool( hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `/Type /XObject /Subtype /Form /BBox [0 0 419.53 595.28] /Resources ` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( hex CS zabaputil_cl_util_pdf_writer=>hex( `/BaseFont /Helvetica` ) ) ).
+    DATA temp1 TYPE xsdboolean.
+    DATA temp2 TYPE xsdboolean.
+    DATA temp3 TYPE xsdboolean.
+    DATA temp4 TYPE xsdboolean.
+    DATA temp5 TYPE xsdboolean.
+    temp1 = boolc( hex CS zabaputil_cl_util_pdf_writer=>hex( `/Type /XObject /Subtype /Form /BBox [0 0 419.53 595.28] /Resources ` ) ).
+    cl_abap_unit_assert=>assert_true( temp1 ).
+    temp2 = boolc( hex CS zabaputil_cl_util_pdf_writer=>hex( `/BaseFont /Helvetica` ) ).
+    cl_abap_unit_assert=>assert_true( temp2 ).
     " the content of the page: the text and the bar
-    cl_abap_unit_assert=>assert_true( xsdbool( hex CS zabaputil_cl_util_pdf_writer=>hex( `<4C657474657268656164> Tj` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( hex CS zabaputil_cl_util_pdf_writer=>hex( `re f` ) ) ).
+    temp3 = boolc( hex CS zabaputil_cl_util_pdf_writer=>hex( `<4C657474657268656164> Tj` ) ).
+    cl_abap_unit_assert=>assert_true( temp3 ).
+    temp4 = boolc( hex CS zabaputil_cl_util_pdf_writer=>hex( `re f` ) ).
+    cl_abap_unit_assert=>assert_true( temp4 ).
     " in the resources of the pages as P1
-    cl_abap_unit_assert=>assert_true( xsdbool( hex CS zabaputil_cl_util_pdf_writer=>hex( ` /P1 ` ) ) ).
+    temp5 = boolc( hex CS zabaputil_cl_util_pdf_writer=>hex( ` /P1 ` ) ).
+    cl_abap_unit_assert=>assert_true( temp5 ).
   ENDMETHOD.
 
   METHOD classic_table.
-    DATA(lo_page) = NEW zabaputil_cl_util_pdf_reader( file_classic( ) ).
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_reader.
+    CREATE OBJECT lo_page TYPE zabaputil_cl_util_pdf_reader EXPORTING CONTENT = file_classic( ).
     cl_abap_unit_assert=>assert_equals( exp = 1 act = lo_page->page_count( ) ).
     cl_abap_unit_assert=>assert_equals( exp = `419.53` act = zabaputil_cl_util_pdf_writer=>num( lo_page->width( ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `595.28` act = zabaputil_cl_util_pdf_writer=>num( lo_page->height( ) ) ).
@@ -191,30 +202,37 @@ CLASS ltcl_reader IMPLEMENTATION.
 
   METHOD refused.
     DATA lo_reader TYPE REF TO zabaputil_cl_util_pdf_reader.
+        DATA lx TYPE REF TO zabaputil_cx_util_pdf_error.
+        DATA temp6 TYPE xsdboolean.
+        DATA temp7 TYPE xsdboolean.
     TRY.
-        lo_reader = NEW #( file_encrypted( ) ).
+        CREATE OBJECT lo_reader EXPORTING CONTENT = file_encrypted( ).
         cl_abap_unit_assert=>fail( ).
-      CATCH zabaputil_cx_util_pdf_error INTO DATA(lx).
-        cl_abap_unit_assert=>assert_true( xsdbool( lx->get_text( ) CS `encrypted` ) ).
+      CATCH zabaputil_cx_util_pdf_error INTO lx.
+        temp6 = boolc( lx->get_text( ) CS `encrypted` ).
+        cl_abap_unit_assert=>assert_true( temp6 ).
     ENDTRY.
     TRY.
-        lo_reader = NEW #( zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `no PDF at all, not even close` ) ).
+        CREATE OBJECT lo_reader EXPORTING CONTENT = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `no PDF at all, not even close` ).
         cl_abap_unit_assert=>fail( ).
       CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
     ENDTRY.
     TRY.
-        lo_reader = NEW #( content = file_classic( )
-                           page    = 2 ).
+        CREATE OBJECT lo_reader EXPORTING content = file_classic( ) page = 2.
         cl_abap_unit_assert=>fail( ).
       CATCH zabaputil_cx_util_pdf_error INTO lx.
-        cl_abap_unit_assert=>assert_true( xsdbool( lx->get_text( ) CS `has 1` ) ).
+        temp7 = boolc( lx->get_text( ) CS `has 1` ).
+        cl_abap_unit_assert=>assert_true( temp7 ).
     ENDTRY.
   ENDMETHOD.
 
   METHOD place_and_background.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
-    DATA(lo_import) = lo_pdf->import_page( file_classic( ) ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_import TYPE REF TO zabaputil_cl_util_pdf_reader.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_import = lo_pdf->import_page( file_classic( ) ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->rect( x = 1
                    y = 1
                    w = 1
@@ -235,10 +253,13 @@ CLASS ltcl_reader IMPLEMENTATION.
     " under a tagged page the background is an artifact of its own, in
     " front of the marks that are there - also of an artifact that is
     " still open at the end of the page
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_import TYPE REF TO zabaputil_cl_util_pdf_reader.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
     lo_pdf->set_pdfua( ).
-    DATA(lo_import) = lo_pdf->import_page( file_classic( ) ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_import = lo_pdf->import_page( file_classic( ) ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->tag_begin( tag = `P` )->rect( x = 1
                                            y = 1
                                            w = 1
@@ -263,7 +284,8 @@ CLASS ltcl_reader IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD dictionary_values.
-    DATA(lv_dict) = `<< /Type /Page /MediaBox [0 0 10 20] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R /S (a /Type b) >>`.
+    DATA lv_dict TYPE string.
+    lv_dict = `<< /Type /Page /MediaBox [0 0 10 20] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R /S (a /Type b) >>`.
     cl_abap_unit_assert=>assert_equals( exp = `/Page`
                                         act = zabaputil_cl_util_pdf_reader=>dict_value( dict = lv_dict key = `Type` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `[0 0 10 20]`
@@ -280,18 +302,40 @@ CLASS ltcl_reader IMPLEMENTATION.
 
   METHOD form_letterhead.
     " under every page, the first page one of its own; in the file once each
-    DATA(ls_form) = zabaputil_cl_util_pdf_form=>new_form( ).
+    DATA ls_form TYPE zabaputil_cl_util_pdf_form=>ty_s_form.
+    DATA temp1 TYPE zabaputil_cl_util_pdf_form=>ty_t_element.
+    DATA temp2 LIKE LINE OF temp1.
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA temp8 TYPE xsdboolean.
+    DATA temp9 TYPE xsdboolean.
+    DATA temp10 TYPE xsdboolean.
+    ls_form = zabaputil_cl_util_pdf_form=>new_form( ).
     ls_form-background = file_classic( ).
     ls_form-background_first = file_objstm( ).
-    ls_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-text text = `one` )
-                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-page_break )
-                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-text text = `two` )
-                                 ( type = zabaputil_cl_util_pdf_form=>cs_type-page_break ) ).
-    DATA(lo_pdf) = zabaputil_cl_util_pdf_form=>build( ls_form ).
+    CLEAR temp1.
+    CLEAR temp2.
+    temp2-type = zabaputil_cl_util_pdf_form=>cs_type-text.
+    temp2-text = `one`.
+    INSERT temp2 INTO TABLE temp1.
+    CLEAR temp2.
+    temp2-type = zabaputil_cl_util_pdf_form=>cs_type-page_break.
+    INSERT temp2 INTO TABLE temp1.
+    CLEAR temp2.
+    temp2-type = zabaputil_cl_util_pdf_form=>cs_type-text.
+    temp2-text = `two`.
+    INSERT temp2 INTO TABLE temp1.
+    CLEAR temp2.
+    temp2-type = zabaputil_cl_util_pdf_form=>cs_type-page_break.
+    INSERT temp2 INTO TABLE temp1.
+    ls_form-t_element = temp1.
+    lo_pdf = zabaputil_cl_util_pdf_form=>build( ls_form ).
     cl_abap_unit_assert=>assert_equals( exp = 3 act = lo_pdf->page_count( ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 1 )->content( ) CP `q * cm /P2 Do Q*` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 2 )->content( ) CP `q * cm /P1 Do Q*` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 3 )->content( ) CP `q * cm /P1 Do Q*` ) ).
+    temp8 = boolc( lo_pdf->page( 1 )->content( ) CP `q * cm /P2 Do Q*` ).
+    cl_abap_unit_assert=>assert_true( temp8 ).
+    temp9 = boolc( lo_pdf->page( 2 )->content( ) CP `q * cm /P1 Do Q*` ).
+    cl_abap_unit_assert=>assert_true( temp9 ).
+    temp10 = boolc( lo_pdf->page( 3 )->content( ) CP `q * cm /P1 Do Q*` ).
+    cl_abap_unit_assert=>assert_true( temp10 ).
   ENDMETHOD.
 
 ENDCLASS.

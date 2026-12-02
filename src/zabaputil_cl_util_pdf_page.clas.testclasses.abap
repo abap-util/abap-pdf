@@ -71,24 +71,20 @@ CLASS ltcl_page IMPLEMENTATION.
   METHOD fresh_page.
     " 600 x 800 points, one unit is one point; Courier is 600 wide per
     " character, so a text of n characters at 10 points is n * 6 wide
-    mo_page = NEW #( width  = 600
-                     height = 800
-                     scale  = 1 ).
-    mo_font = NEW zabaputil_cl_util_pdf_font_std( name     = `Courier`
-                                             resource = `F1` ).
+    CREATE OBJECT mo_page EXPORTING width = 600 height = 800 scale = 1.
+    CREATE OBJECT mo_font TYPE zabaputil_cl_util_pdf_font_std EXPORTING name = `Courier` resource = `F1`.
   ENDMETHOD.
 
   METHOD size_in_units.
     DATA lv_scale  TYPE f.
     DATA lv_width  TYPE f.
     DATA lv_height TYPE f.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
     lv_scale = 720.
     lv_scale = lv_scale / 254.
     lv_width = `595.28`.
     lv_height = `841.89`.
-    DATA(lo_page) = NEW zabaputil_cl_util_pdf_page( width  = lv_width
-                                               height = lv_height
-                                               scale  = lv_scale ).
+    CREATE OBJECT lo_page TYPE zabaputil_cl_util_pdf_page EXPORTING width = lv_width height = lv_height scale = lv_scale.
     " A4 is rounded to hundredths of a point: 595.28 are a bit more than 210 mm
     cl_abap_unit_assert=>assert_equals( exp = `210.002` act = zabaputil_cl_util_pdf_writer=>num( lo_page->width( ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `297` act = zabaputil_cl_util_pdf_writer=>num( lo_page->height( ) ) ).
@@ -112,13 +108,12 @@ CLASS ltcl_page IMPLEMENTATION.
     DATA lv_scale  TYPE f.
     DATA lv_width  TYPE f.
     DATA lv_height TYPE f.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
     lv_scale = 720.
     lv_scale = lv_scale / 254.
     lv_width = `595.28`.
     lv_height = `841.89`.
-    DATA(lo_page) = NEW zabaputil_cl_util_pdf_page( width  = lv_width
-                                               height = lv_height
-                                               scale  = lv_scale ).
+    CREATE OBJECT lo_page TYPE zabaputil_cl_util_pdf_page EXPORTING width = lv_width height = lv_height scale = lv_scale.
     lo_page->set_font( font = mo_font
                        size = 9 ).
     lo_page->text( x   = 10
@@ -150,14 +145,13 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD text_width_of.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
     mo_page->set_font( font = mo_font
                        size = 10 ).
     cl_abap_unit_assert=>assert_equals( exp = `12` act = zabaputil_cl_util_pdf_writer=>num( mo_page->text_width( `Hi` ) ) ).
 
     " in the unit of the page: 12 points are half a unit of 24 points
-    DATA(lo_page) = NEW zabaputil_cl_util_pdf_page( width  = 600
-                                               height = 800
-                                               scale  = 24 ).
+    CREATE OBJECT lo_page TYPE zabaputil_cl_util_pdf_page EXPORTING width = 600 height = 800 scale = 24.
     lo_page->set_font( font = mo_font
                        size = 10 ).
     cl_abap_unit_assert=>assert_equals( exp = `0.5` act = zabaputil_cl_util_pdf_writer=>num( lo_page->text_width( `Hi` ) ) ).
@@ -235,8 +229,16 @@ CLASS ltcl_page IMPLEMENTATION.
 
   METHOD color_invalid.
     DATA lt_bad TYPE string_table.
-    lt_bad = VALUE #( ( `12345` ) ( `GGGGGG` ) ( `` ) ( `#1234567` ) ( `red` ) ).
-    LOOP AT lt_bad INTO DATA(lv_bad).
+    DATA temp1 TYPE string_table.
+    DATA lv_bad LIKE LINE OF lt_bad.
+    CLEAR temp1.
+    INSERT `12345` INTO TABLE temp1.
+    INSERT `GGGGGG` INTO TABLE temp1.
+    INSERT `` INTO TABLE temp1.
+    INSERT `#1234567` INTO TABLE temp1.
+    INSERT `red` INTO TABLE temp1.
+    lt_bad = temp1.
+    LOOP AT lt_bad INTO lv_bad.
       TRY.
           mo_page->set_fill_color( lv_bad ).
           cl_abap_unit_assert=>fail( lv_bad ).
@@ -287,6 +289,11 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD ellipse_curves.
+    DATA lv_content TYPE string.
+    DATA temp1 TYPE xsdboolean.
+    DATA temp2 TYPE xsdboolean.
+    DATA temp3 TYPE xsdboolean.
+    DATA temp4 TYPE xsdboolean.
     " a circle of radius 50 around ( 100, 100 ): four curves, the control
     " points 27.615 from the ends
     mo_page->ellipse( x  = 100
@@ -303,16 +310,20 @@ CLASS ltcl_page IMPLEMENTATION.
                       rx    = 50
                       ry    = 10
                       style = `F` ).
-    DATA(lv_content) = mo_page->content( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `150 700 m ` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS ` 100 710 c ` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS ` 100 690 c ` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CP `* c f` ) ).
+    lv_content = mo_page->content( ).
+    temp1 = boolc( lv_content CS `150 700 m ` ).
+    cl_abap_unit_assert=>assert_true( temp1 ).
+    temp2 = boolc( lv_content CS ` 100 710 c ` ).
+    cl_abap_unit_assert=>assert_true( temp2 ).
+    temp3 = boolc( lv_content CS ` 100 690 c ` ).
+    cl_abap_unit_assert=>assert_true( temp3 ).
+    temp4 = boolc( lv_content CP `* c f` ).
+    cl_abap_unit_assert=>assert_true( temp4 ).
   ENDMETHOD.
 
   METHOD image_sizes.
-    DATA(lo_image) = NEW zabaputil_cl_util_pdf_image( content  = image_rgb( )
-                                                 resource = `I1` ).
+    DATA lo_image TYPE REF TO zabaputil_cl_util_pdf_image.
+    CREATE OBJECT lo_image TYPE zabaputil_cl_util_pdf_image EXPORTING content = image_rgb( ) resource = `I1`.
     " the width given: the height follows from 2 x 2 pixels
     mo_page->image( image = lo_image
                     x     = 10
@@ -340,18 +351,27 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD link_annotation.
+    DATA lt_annotation TYPE string_table.
+    FIELD-SYMBOLS <temp3> LIKE LINE OF lt_annotation.
+    DATA temp4 LIKE sy-tabix.
     mo_page->link( x   = 10
                    y   = 20
                    w   = 100
                    h   = 10
                    url = `https://a.b/c` ).
     cl_abap_unit_assert=>assert_initial( mo_page->content( ) ).
-    DATA(lt_annotation) = mo_page->annotations( ).
+    lt_annotation = mo_page->annotations( ).
     cl_abap_unit_assert=>assert_equals( exp = 1 act = lines( lt_annotation ) ).
+    temp4 = sy-tabix.
+    READ TABLE lt_annotation INDEX 1 ASSIGNING <temp3>.
+    sy-tabix = temp4.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     cl_abap_unit_assert=>assert_equals(
         exp = `<< /Type /Annot /Subtype /Link /Rect [10 770 110 780] /Border [0 0 0] ` &&
               `/A << /S /URI /URI <68747470733A2F2F612E622F63> >> >>`
-        act = lt_annotation[ 1 ] ).
+        act = <temp3> ).
   ENDMETHOD.
 
   METHOD raw_and_order.
@@ -366,7 +386,9 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD fluent.
-    DATA(lo_same) = mo_page->set_font( mo_font )->set_text_color( `000000` )->set_fill_color( `000000`
+    DATA lo_same TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA temp5 TYPE xsdboolean.
+    lo_same = mo_page->set_font( mo_font )->set_text_color( `000000` )->set_fill_color( `000000`
         )->set_draw_color( `000000` )->set_line_width( 1 )->set_dash( )->text( x   = 1
                                                                                 y   = 1
                                                                                 val = `x`
@@ -379,7 +401,8 @@ CLASS ltcl_page IMPLEMENTATION.
                                  h = 1 )->ellipse( x  = 5
                                                    y  = 5
                                                    rx = 1 )->raw( `q Q` ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lo_same = mo_page ) ).
+    temp5 = boolc( lo_same = mo_page ).
+    cl_abap_unit_assert=>assert_true( temp5 ).
   ENDMETHOD.
 
   METHOD rotate_around_point.
@@ -401,6 +424,7 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD alpha_states.
+    DATA temp5 TYPE string_table.
     " one graphics state per pair of values, named after them
     mo_page->set_alpha( `0.5` ).
     mo_page->set_alpha( fill   = `0.25`
@@ -409,29 +433,42 @@ CLASS ltcl_page IMPLEMENTATION.
     mo_page->set_alpha( 3 ).
     cl_abap_unit_assert=>assert_equals( exp = |/GS500_500 gs\n/GS250_1000 gs\n/GS500_500 gs\n/GS1000_1000 gs|
                                         act = mo_page->content( ) ).
-    cl_abap_unit_assert=>assert_equals( exp = VALUE string_table( ( `GS500_500 0.5 0.5` )
-                                                                  ( `GS250_1000 0.25 1` )
-                                                                  ( `GS1000_1000 1 1` ) )
+    CLEAR temp5.
+    INSERT `GS500_500 0.5 0.5` INTO TABLE temp5.
+    INSERT `GS250_1000 0.25 1` INTO TABLE temp5.
+    INSERT `GS1000_1000 1 1` INTO TABLE temp5.
+    cl_abap_unit_assert=>assert_equals( exp = temp5
                                         act = mo_page->alphas( ) ).
   ENDMETHOD.
 
   METHOD alpha_in_resources.
     " the file in hex: its first bytes are no UTF-8
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA temp6 TYPE xsdboolean.
+    DATA temp7 TYPE xsdboolean.
+    DATA temp8 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( )->set_alpha( `0.3` ).
     lv_hex = lo_pdf->render( ).
+    temp6 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<< /Type /ExtGState /ca 0.3 /CA 0.3 >>` ) ).
     cl_abap_unit_assert=>assert_true(
-        xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<< /Type /ExtGState /ca 0.3 /CA 0.3 >>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/ExtGState << /GS300_300 ` ) ) ).
+        temp6 ).
+    temp7 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/ExtGState << /GS300_300 ` ) ).
+    cl_abap_unit_assert=>assert_true( temp7 ).
     " without transparency the resources have no graphics states
     lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( ).
     lv_hex = lo_pdf->render( ).
-    cl_abap_unit_assert=>assert_false( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `ExtGState` ) ) ).
+    temp8 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `ExtGState` ) ).
+    cl_abap_unit_assert=>assert_false( temp8 ).
   ENDMETHOD.
 
   METHOD rounded_rectangle.
+    DATA lv_content TYPE string.
+    DATA temp9 TYPE xsdboolean.
+    DATA temp10 TYPE xsdboolean.
+    DATA temp11 TYPE xsdboolean.
     " four straight edges and four quarter circles, closed and filled
     mo_page->rounded_rect( x     = 10
                            y     = 10
@@ -439,12 +476,15 @@ CLASS ltcl_page IMPLEMENTATION.
                            h     = 50
                            r     = 10
                            style = `F` ).
-    DATA(lv_content) = mo_page->content( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CP |20 790 m*| ) ).
+    lv_content = mo_page->content( ).
+    temp9 = boolc( lv_content CP |20 790 m*| ).
+    cl_abap_unit_assert=>assert_true( temp9 ).
     cl_abap_unit_assert=>assert_equals( exp = 4 act = count( val = lv_content sub = ` c` ) ).
     cl_abap_unit_assert=>assert_equals( exp = 4 act = count( val = lv_content sub = ` l` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |100 790 l\n105.523 790 110 785.523 110 780 c| ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |h\nf| ) ).
+    temp10 = boolc( lv_content CS |100 790 l\n105.523 790 110 785.523 110 780 c| ).
+    cl_abap_unit_assert=>assert_true( temp10 ).
+    temp11 = boolc( lv_content CS |h\nf| ).
+    cl_abap_unit_assert=>assert_true( temp11 ).
     " no radius: a rectangle
     fresh_page( ).
     mo_page->rounded_rect( x = 10
@@ -483,6 +523,10 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD tag_without_structure.
+    DATA lt_annotation TYPE string_table.
+    FIELD-SYMBOLS <temp7> LIKE LINE OF lt_annotation.
+    DATA temp8 LIKE sy-tabix.
+    DATA temp12 TYPE xsdboolean.
     mo_page->set_font( mo_font ).
     " a page that is not tagged: the content is what it always was
     mo_page->tag_begin( tag = `P` )->text( x   = 10
@@ -500,15 +544,23 @@ CLASS ltcl_page IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = |BT /F1 12 Tf 10 780 Td <4869> Tj ET\n0 800 m 10 800 l S|
                                         act = mo_page->content( ) ).
     cl_abap_unit_assert=>assert_initial( mo_page->annotation_elements( ) ).
-    DATA(lt_annotation) = mo_page->annotations( ).
-    cl_abap_unit_assert=>assert_false( xsdbool( lt_annotation[ 1 ] CS `/Contents` ) ).
+    lt_annotation = mo_page->annotations( ).
+    temp8 = sy-tabix.
+    READ TABLE lt_annotation INDEX 1 ASSIGNING <temp7>.
+    sy-tabix = temp8.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    temp12 = boolc( <temp7> CS `/Contents` ).
+    cl_abap_unit_assert=>assert_false( temp12 ).
   ENDMETHOD.
 
   METHOD tagged_content.
+    DATA lo_struct TYPE REF TO zabaputil_cl_util_pdf_struct.
     mo_page->set_font( mo_font ).
     " what is between tag_begin( ) and tag_end( ) is content of an element,
     " numbered on the page from 0
-    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    CREATE OBJECT lo_struct TYPE zabaputil_cl_util_pdf_struct.
     lo_struct->activate( ).
     mo_page->set_structure( lo_struct ).
     mo_page->tag_begin( tag = `H1` )->text( x   = 10
@@ -532,11 +584,12 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD tagged_artifacts.
+    DATA lo_struct TYPE REF TO zabaputil_cl_util_pdf_struct.
     mo_page->set_font( mo_font ).
     " what is drawn outside of a tag is an artifact: one for all that is
     " drawn in a row. A colour or a line width starts none, and q and Q
     " stand outside
-    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    CREATE OBJECT lo_struct TYPE zabaputil_cl_util_pdf_struct.
     lo_struct->activate( ).
     mo_page->set_structure( lo_struct ).
     mo_page->set_line_width( 2 ).
@@ -570,9 +623,10 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD tagged_nested.
+    DATA lo_struct TYPE REF TO zabaputil_cl_util_pdf_struct.
     mo_page->set_font( mo_font ).
     " a tag inside a tag adds nothing: the content is the outer one's
-    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    CREATE OBJECT lo_struct TYPE zabaputil_cl_util_pdf_struct.
     lo_struct->activate( ).
     mo_page->set_structure( lo_struct ).
     mo_page->tag_begin( tag = `P` ).
@@ -593,13 +647,15 @@ CLASS ltcl_page IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD tagged_element_given.
+    DATA lo_struct TYPE REF TO zabaputil_cl_util_pdf_struct.
+    DATA lv_cell TYPE i.
     mo_page->set_font( mo_font ).
     " content of an element there is - a paragraph from the page before -
     " and, without tag and id, of the open one
-    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    CREATE OBJECT lo_struct TYPE zabaputil_cl_util_pdf_struct.
     lo_struct->activate( ).
     mo_page->set_structure( lo_struct ).
-    DATA(lv_cell) = lo_struct->add( `TD` ).
+    lv_cell = lo_struct->add( `TD` ).
     mo_page->tag_begin( id = lv_cell )->text( x   = 10
                                               y   = 20
                                               val = `Hi` )->tag_end( ).
@@ -618,7 +674,21 @@ CLASS ltcl_page IMPLEMENTATION.
   METHOD tagged_link.
     " a link on a tagged page is an element of the structure and says
     " what it is: its address, or the text it was given
-    DATA(lo_struct) = NEW zabaputil_cl_util_pdf_struct( ).
+    DATA lo_struct TYPE REF TO zabaputil_cl_util_pdf_struct.
+    DATA lt_annotation TYPE string_table.
+    FIELD-SYMBOLS <temp9> LIKE LINE OF lt_annotation.
+    DATA temp10 LIKE sy-tabix.
+    DATA temp13 TYPE xsdboolean.
+    FIELD-SYMBOLS <temp11> LIKE LINE OF lt_annotation.
+    DATA temp12 LIKE sy-tabix.
+    DATA temp15 TYPE xsdboolean.
+    DATA lt_element TYPE zabaputil_cl_util_pdf_page=>ty_t_element.
+    FIELD-SYMBOLS <temp13> LIKE LINE OF lt_element.
+    DATA temp14 LIKE sy-tabix.
+    DATA lt_goto TYPE zabaputil_cl_util_pdf_page=>ty_t_goto.
+    FIELD-SYMBOLS <temp15> LIKE LINE OF lt_goto.
+    DATA temp16 LIKE sy-tabix.
+    CREATE OBJECT lo_struct TYPE zabaputil_cl_util_pdf_struct.
     lo_struct->activate( ).
     mo_page->set_structure( lo_struct ).
     mo_page->link( x   = 0
@@ -637,23 +707,48 @@ CLASS ltcl_page IMPLEMENTATION.
                         w    = 10
                         h    = 10
                         page = 2 ).
-    DATA(lt_annotation) = mo_page->annotations( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lt_annotation[ 1 ] CS
-        |/Border [0 0 0] /Contents <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `https://example.org` ) }> /A| ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lt_annotation[ 2 ] CS
-        |/Contents <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Home` ) }>| ) ).
-    DATA(lt_element) = mo_page->annotation_elements( ).
+    lt_annotation = mo_page->annotations( ).
+    temp10 = sy-tabix.
+    READ TABLE lt_annotation INDEX 1 ASSIGNING <temp9>.
+    sy-tabix = temp10.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    temp13 = boolc( <temp9> CS |/Border [0 0 0] /Contents <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `https://example.org` ) }> /A| ).
+    cl_abap_unit_assert=>assert_true( temp13 ).
+    temp12 = sy-tabix.
+    READ TABLE lt_annotation INDEX 2 ASSIGNING <temp11>.
+    sy-tabix = temp12.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    temp15 = boolc( <temp11> CS |/Contents <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Home` ) }>| ).
+    cl_abap_unit_assert=>assert_true( temp15 ).
+    lt_element = mo_page->annotation_elements( ).
     cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( lt_element ) ).
-    cl_abap_unit_assert=>assert_equals( exp = `Link` act = lo_struct->tag( lt_element[ 2 ] ) ).
-    DATA(lt_goto) = mo_page->gotos( ).
-    cl_abap_unit_assert=>assert_equals( exp = `Link` act = lo_struct->tag( lt_goto[ 1 ]-element ) ).
+    temp14 = sy-tabix.
+    READ TABLE lt_element INDEX 2 ASSIGNING <temp13>.
+    sy-tabix = temp14.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = `Link` act = lo_struct->tag( <temp13> ) ).
+    lt_goto = mo_page->gotos( ).
+    temp16 = sy-tabix.
+    READ TABLE lt_goto INDEX 1 ASSIGNING <temp15>.
+    sy-tabix = temp16.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = `Link` act = lo_struct->tag( <temp15>-element ) ).
   ENDMETHOD.
 
   METHOD text_right_to_left.
     " four Hebrew letters, 12 and ab: a line from right to left is drawn
     " with ab first, the letters last - Courier has none of them, and
     " writes question marks. Its width is the same either way
-    DATA(lv_hebrew) = zabaputil_cl_util_pdf_font_std=>char( 1513 ) && zabaputil_cl_util_pdf_font_std=>char( 1500 ) &&
+    DATA lv_hebrew TYPE string.
+    lv_hebrew = zabaputil_cl_util_pdf_font_std=>char( 1513 ) && zabaputil_cl_util_pdf_font_std=>char( 1500 ) &&
                       zabaputil_cl_util_pdf_font_std=>char( 1493 ) && zabaputil_cl_util_pdf_font_std=>char( 1501 ).
     mo_page->set_font( font = mo_font
                        size = 10 ).
