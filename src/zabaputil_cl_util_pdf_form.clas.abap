@@ -3626,9 +3626,17 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
             page->set_font( font = lo_font
                             size = lv_size ).
             page->set_text_color( element_color( element ) ).
-            page->text( x   = lv_x
-                        y   = lv_y
-                        val = lv_justified ).
+            " the last line of a paragraph from right to left ends at the right
+            IF element-w > 0 AND zabaputil_cl_util_pdf_bidi=>is_rtl( lv_justified ) = abap_true.
+              page->text( x     = lv_x + element-w
+                          y     = lv_y
+                          val   = lv_justified
+                          align = `R` ).
+            ELSE.
+              page->text( x   = lv_x
+                          y   = lv_y
+                          val = lv_justified ).
+            ENDIF.
           ENDIF.
         ELSE.
           layout->justified_line( page   = page

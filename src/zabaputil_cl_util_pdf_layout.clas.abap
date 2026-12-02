@@ -840,7 +840,16 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
     DATA(lv_blank) = font->width( val  = ` `
                                   size = mv_size ).
 
-    SPLIT val AT ` ` INTO TABLE DATA(lt_word).
+    " Arabic is measured in the forms it is drawn in: the letters of the
+    " paragraph take them before it is cut into lines
+    DATA(lv_val) = val.
+    DATA(lv_rtl) = abap_false.
+    IF zabaputil_cl_util_pdf_bidi=>has_rtl( lv_val ) = abap_true.
+      lv_val = zabaputil_cl_util_pdf_bidi=>shape( lv_val ).
+      lv_rtl = zabaputil_cl_util_pdf_bidi=>is_rtl( lv_val ).
+    ENDIF.
+
+    SPLIT lv_val AT ` ` INTO TABLE DATA(lt_word).
     LOOP AT lt_word INTO DATA(lv_word).
 
       IF lv_word IS INITIAL.
@@ -891,6 +900,16 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
 
     IF lv_line IS NOT INITIAL.
       INSERT lv_line INTO TABLE result.
+    ENDIF.
+
+    " every line of a paragraph from right to left runs that way,
+    " whatever its first word is: a mark in front says so
+    IF lv_rtl = abap_true.
+      LOOP AT result ASSIGNING FIELD-SYMBOL(<line>).
+        IF <line> IS NOT INITIAL.
+          <line> = zabaputil_cl_util_pdf_bidi=>mark( ) && <line>.
+        ENDIF.
+      ENDLOOP.
     ENDIF.
 
   ENDMETHOD.
@@ -1057,13 +1076,23 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
                        val   = lv_line
                        align = COND #( WHEN lv_align = `J` THEN `L` ELSE lv_align ) ).
         ELSE.
+          " the last line of a justified paragraph stays where the
+          " paragraph starts: at the right when it runs from right to left
+          DATA(lv_line_align) = lv_align.
+          IF lv_align = `J`.
+            lv_line_align = `L`.
+            IF zabaputil_cl_util_pdf_bidi=>is_rtl( lv_line ) = abap_true.
+              lv_line_align = `R`.
+              lv_x = mo_page->width( ) - mv_right.
+            ENDIF.
+          ENDIF.
           mo_page->set_font( font = mo_font
                              size = mv_size ).
           mo_page->set_text_color( mv_color ).
           mo_page->text( x     = lv_x
                          y     = mv_y + baseline( mo_font )
                          val   = lv_line
-                         align = COND #( WHEN lv_align = `J` THEN `L` ELSE lv_align ) ).
+                         align = lv_line_align ).
         ENDIF.
         mv_y = mv_y + lv_height.
       ENDLOOP.
@@ -1084,6 +1113,7 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
     DATA lt_word  TYPE string_table.
     DATA lv_words TYPE f.
     DATA lv_x     TYPE f.
+    DATA lv_visual TYPE abap_bool.
 
     font_check( ).
 
@@ -1111,6 +1141,11 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
       INSERT markup( lt_piece ) INTO TABLE lt_word.
+    ELSEIF zabaputil_cl_util_pdf_bidi=>has_rtl( val ) = abap_true.
+      " Hebrew or Arabic: the words in the order they are drawn in, from
+      " the left
+      lv_visual = abap_true.
+      SPLIT zabaputil_cl_util_pdf_bidi=>visual( zabaputil_cl_util_pdf_bidi=>shape( val ) ) AT ` ` INTO TABLE lt_word.
     ELSE.
       SPLIT CONV string( val ) AT ` ` INTO TABLE lt_word.
     ENDIF.
@@ -1155,9 +1190,10 @@ CLASS zabaputil_cl_util_pdf_layout IMPLEMENTATION.
         page->set_font( font = mo_font
                         size = mv_size ).
         page->set_text_color( mv_color ).
-        page->text( x   = lv_x
-                    y   = y
-                    val = lv_word ).
+        page->text( x    = lv_x
+                    y    = y
+                    val  = lv_word
+                    bidi = xsdbool( lv_visual = abap_false ) ).
         lv_x = lv_x + mo_font->width( val  = lv_word
                                       size = mv_size ) / mv_scale + lv_gap.
       ENDIF.

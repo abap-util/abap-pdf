@@ -83,17 +83,22 @@ CLASS zabaputil_cl_util_pdf_page DEFINITION
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
 
-    "! One line of text. Nothing is wrapped
+    "! One line of text. Nothing is wrapped. Hebrew and Arabic are drawn
+    "! from right to left, Arabic letters in the forms they take beside
+    "! their neighbours (zabaputil_cl_util_pdf_bidi)
     "! @parameter x     | where the text starts (align L), is centred (C) or ends (R)
     "! @parameter y     | the baseline of the text
     "! @parameter val   | the text
     "! @parameter align | L, C or R
+    "! @parameter bidi  | abap_false: the text is in the order it is drawn
+    "!                    in already, and is written as it is
     METHODS text
       IMPORTING
         x             TYPE numeric
         y             TYPE numeric
         val           TYPE clike
         align         TYPE clike DEFAULT `L`
+        bidi          TYPE abap_bool DEFAULT abap_true
       RETURNING
         VALUE(result) TYPE REF TO zabaputil_cl_util_pdf_page.
 
@@ -809,6 +814,12 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
         EXPORTING
           val = `PDF: set a font before a text is measured or written (set_font)`.
     ENDIF.
+    " Arabic is measured in the forms it is drawn in
+    IF zabaputil_cl_util_pdf_bidi=>has_rtl( val ) = abap_true.
+      result = mo_font->width( val  = zabaputil_cl_util_pdf_bidi=>visual( zabaputil_cl_util_pdf_bidi=>shape( val ) )
+                               size = mv_font_size ) / mv_scale.
+      RETURN.
+    ENDIF.
     result = mo_font->width( val  = val
                              size = mv_font_size ) / mv_scale.
 
@@ -831,13 +842,25 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    " Hebrew or Arabic: the letters in their forms, the line in the order
+    " it is drawn in - what a viewer expects, which puts the text it
+    " copies or searches back into the order it is read in
+    IF bidi = abap_true AND zabaputil_cl_util_pdf_bidi=>has_rtl( lv_text ) = abap_true.
+      lv_text = zabaputil_cl_util_pdf_bidi=>visual( zabaputil_cl_util_pdf_bidi=>shape( lv_text ) ).
+      IF lv_text IS INITIAL.
+        RETURN.
+      ENDIF.
+    ENDIF.
+
     lv_x = x.
     DATA(lv_align) = to_upper( align ).
     CASE lv_align.
       WHEN `R`.
-        lv_x = lv_x - text_width( lv_text ).
+        lv_x = lv_x - mo_font->width( val  = lv_text
+                                      size = mv_font_size ) / mv_scale.
       WHEN `C`.
-        lv_x = lv_x - text_width( lv_text ) / 2.
+        lv_x = lv_x - mo_font->width( val  = lv_text
+                                      size = mv_font_size ) / mv_scale / 2.
     ENDCASE.
 
     " a standard font with a fallback font: the characters it does not
@@ -1220,6 +1243,12 @@ CLASS zabaputil_cl_util_pdf_page IMPLEMENTATION.
     DATA(lv_text) = CONV string( val ).
     IF lv_text IS INITIAL.
       RETURN.
+    ENDIF.
+    IF zabaputil_cl_util_pdf_bidi=>has_rtl( lv_text ) = abap_true.
+      lv_text = zabaputil_cl_util_pdf_bidi=>visual( zabaputil_cl_util_pdf_bidi=>shape( lv_text ) ).
+      IF lv_text IS INITIAL.
+        RETURN.
+      ENDIF.
     ENDIF.
 
     lv_rad = angle.

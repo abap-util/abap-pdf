@@ -14,6 +14,8 @@ CLASS ltcl_layout DEFINITION FINAL
     DATA mo_layout TYPE REF TO zabaputil_cl_util_pdf_layout.
     DATA mo_font   TYPE REF TO zabaputil_if_util_pdf_font.
 
+    METHODS right_to_left_lines     FOR TESTING.
+    METHODS right_to_left_justified FOR TESTING.
     METHODS tagged_paragraphs       FOR TESTING.
     METHODS tagged_over_pages       FOR TESTING.
     METHODS tagged_table            FOR TESTING.
@@ -1053,6 +1055,54 @@ CLASS ltcl_layout IMPLEMENTATION.
                                                      sub = ` BDC` ) ).
     cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |EMC\n/Artifact BMC\nBT /F1 8 Tf| ) ).
     cl_abap_unit_assert=>assert_initial( mo_pdf->structure( )->tag( 3 ) ).
+  ENDMETHOD.
+
+  METHOD right_to_left_lines.
+    " a paragraph that starts with a Hebrew letter: every line of it runs
+    " from right to left, also one that starts with a Latin word - a
+    " mark in front of the line says so
+    DATA(lv_alef) = zabaputil_cl_util_pdf_font_std=>char( 1488 ).
+    DATA(lt_line) = mo_layout->wrap( val   = |{ lv_alef } aa bb|
+                                     width = 30 ).
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( lt_line ) ).
+    cl_abap_unit_assert=>assert_equals( exp = |{ zabaputil_cl_util_pdf_bidi=>mark( ) }{ lv_alef } aa|
+                                        act = lt_line[ 1 ] ).
+    cl_abap_unit_assert=>assert_equals( exp = |{ zabaputil_cl_util_pdf_bidi=>mark( ) }bb|
+                                        act = lt_line[ 2 ] ).
+    " a paragraph from left to right with a Hebrew word in it has none
+    lt_line = mo_layout->wrap( val   = |aa { lv_alef } bb|
+                               width = 30 ).
+    cl_abap_unit_assert=>assert_equals( exp = |aa { lv_alef }|
+                                        act = lt_line[ 1 ] ).
+    " drawn, the mark is gone and the line is turned: aa stands before
+    " the letter, which Courier writes as a question mark
+    mo_layout->text( val   = |{ lv_alef } aa|
+                     align = `R` ).
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 521.28 783.28 Td <6161203F> Tj ET|
+                                        act = mo_pdf->page( 1 )->content( ) ).
+  ENDMETHOD.
+
+  METHOD right_to_left_justified.
+    " justified: the words of a line from right to left are spread in the
+    " order they are drawn in, the last line of the paragraph ends at the
+    " right margin. 82 characters fit into a line
+    DATA(lv_alef) = zabaputil_cl_util_pdf_font_std=>char( 1488 ).
+    DATA(lv_word) = repeat( val = `x`
+                            occ = 40 ).
+    mo_layout->text( val   = |{ lv_alef } { lv_word } { lv_word } end|
+                     align = `J` ).
+    DATA(lv_content) = mo_pdf->page( 1 )->content( ).
+    SPLIT lv_content AT |\n| INTO TABLE DATA(lt_show).
+    cl_abap_unit_assert=>assert_equals( exp = 3 act = lines( lt_show ) ).
+    " the first line: the long word at the left margin, the letter - a
+    " question mark in Courier - at the right one
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 50 783.28 Td { mo_font->encode( lv_word ) } Tj ET|
+                                        act = lt_show[ 1 ] ).
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 539.28 783.28 Td <3F> Tj ET|
+                                        act = lt_show[ 2 ] ).
+    " the last line: 44 characters that end at 545.28
+    cl_abap_unit_assert=>assert_equals( exp = |BT /F1 10 Tf 281.28 770.78 Td { mo_font->encode( |{ lv_word } end| ) } Tj ET|
+                                        act = lt_show[ 3 ] ).
   ENDMETHOD.
 
 ENDCLASS.

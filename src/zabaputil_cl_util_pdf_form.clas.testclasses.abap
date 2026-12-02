@@ -2166,11 +2166,11 @@ CLASS ltcl_form IMPLEMENTATION.
                                                        carry_text = `To the next page` ) ) ).
     ms_form-t_translation = VALUE #( language = `de`
                                      ( text = `Total`            translation = `Summe` )
-                                     ( text = `To the next page` translation = `Übertrag` ) ).
+                                     ( text = `To the next page` translation = `Uebertrag` ) ).
     DATA(ls_form) = zabaputil_cl_util_pdf_form=>translate( val      = ms_form
                                                       language = `de` ).
     cl_abap_unit_assert=>assert_equals( exp = `Summe` act = ls_form-t_element[ 1 ]-options-total_text ).
-    cl_abap_unit_assert=>assert_equals( exp = `Übertrag` act = ls_form-t_element[ 1 ]-options-carry_text ).
+    cl_abap_unit_assert=>assert_equals( exp = `Uebertrag` act = ls_form-t_element[ 1 ]-options-carry_text ).
     cl_abap_unit_assert=>assert_initial( ls_form-t_element[ 1 ]-options-brought_text ).
     cl_abap_unit_assert=>assert_initial( ls_form-t_element[ 1 ]-options-subtotal_text ).
     " what a translator is given: the texts that are printed

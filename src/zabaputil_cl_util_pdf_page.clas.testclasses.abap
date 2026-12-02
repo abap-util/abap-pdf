@@ -37,6 +37,7 @@ CLASS ltcl_page DEFINITION FINAL
     METHODS rounded_rectangle       FOR TESTING.
     METHODS free_path               FOR TESTING.
     METHODS rotated_text            FOR TESTING.
+    METHODS text_right_to_left      FOR TESTING.
     METHODS tag_without_structure   FOR TESTING.
     METHODS tagged_content          FOR TESTING.
     METHODS tagged_artifacts        FOR TESTING.
@@ -646,6 +647,41 @@ CLASS ltcl_page IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `Link` act = lo_struct->tag( lt_element[ 2 ] ) ).
     DATA(lt_goto) = mo_page->gotos( ).
     cl_abap_unit_assert=>assert_equals( exp = `Link` act = lo_struct->tag( lt_goto[ 1 ]-element ) ).
+  ENDMETHOD.
+
+  METHOD text_right_to_left.
+    " four Hebrew letters, 12 and ab: a line from right to left is drawn
+    " with ab first, the letters last - Courier has none of them, and
+    " writes question marks. Its width is the same either way
+    DATA(lv_hebrew) = zabaputil_cl_util_pdf_font_std=>char( 1513 ) && zabaputil_cl_util_pdf_font_std=>char( 1500 ) &&
+                      zabaputil_cl_util_pdf_font_std=>char( 1493 ) && zabaputil_cl_util_pdf_font_std=>char( 1501 ).
+    mo_page->set_font( font = mo_font
+                       size = 10 ).
+    mo_page->text( x   = 10
+                   y   = 20
+                   val = |{ lv_hebrew } 12 ab| ).
+    cl_abap_unit_assert=>assert_equals( exp = `BT /F1 10 Tf 10 780 Td <6162203132203F3F3F3F> Tj ET`
+                                        act = mo_page->content( ) ).
+    cl_abap_unit_assert=>assert_equals( exp = 60
+                                        act = mo_page->text_width( |{ lv_hebrew } 12 ab| ) ).
+    " a text that is in the order it is drawn in already
+    fresh_page( ).
+    mo_page->set_font( font = mo_font
+                       size = 10 ).
+    mo_page->text( x    = 10
+                   y    = 20
+                   val  = |{ lv_hebrew } 12 ab|
+                   bidi = abap_false ).
+    cl_abap_unit_assert=>assert_equals( exp = `BT /F1 10 Tf 10 780 Td <3F3F3F3F203132206162> Tj ET`
+                                        act = mo_page->content( ) ).
+    " a mark of the direction alone is nothing to draw
+    fresh_page( ).
+    mo_page->set_font( font = mo_font
+                       size = 10 ).
+    mo_page->text( x   = 10
+                   y   = 20
+                   val = zabaputil_cl_util_pdf_bidi=>mark( ) ).
+    cl_abap_unit_assert=>assert_initial( mo_page->content( ) ).
   ENDMETHOD.
 
 ENDCLASS.
