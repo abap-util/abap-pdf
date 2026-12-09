@@ -11,7 +11,7 @@
     <CLSCCINCL>X</CLSCCINCL>
     <FIXPT>X</FIXPT>
     <UNICODE>X</UNICODE>
-       </VSEOCLASS>
+   </VSEOCLASS>
   </asx:values>
  </asx:abap>
 </abapGit>
