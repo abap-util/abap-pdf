@@ -2282,8 +2282,10 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
 
   METHOD sample_fill.
 
-    DATA lr_row    TYPE REF TO data.
-    DATA lv_number TYPE i.
+    DATA lr_row      TYPE REF TO data.
+    DATA lv_number   TYPE i.
+    DATA lo_object   TYPE REF TO object.
+    DATA lt_readonly TYPE string_table.
 
     FIELD-SYMBOLS <component> TYPE any.
     FIELD-SYMBOLS <rows>      TYPE ANY TABLE.
@@ -2294,13 +2296,40 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    DATA(lv_node_kind) = zabaputil_cl_util_pdf_context=>rtti_get_type_kind( node ).
+    IF lv_node_kind = `r`.
+      TRY.
+          lo_object ?= node.
+        CATCH cx_sy_move_cast_error.
+          RETURN.
+      ENDTRY.
+      IF lo_object IS NOT BOUND.
+        RETURN.
+      ENDIF.
+      " an attribute its class declares READ-ONLY is not written from here
+      LOOP AT zabaputil_cl_util_pdf_context=>rtti_get_t_attri_by_oref( lo_object ) ASSIGNING FIELD-SYMBOL(<attribute>).
+        IF <attribute>-is_read_only = abap_true.
+          INSERT CONV string( <attribute>-name ) INTO TABLE lt_readonly.
+        ENDIF.
+      ENDLOOP.
+    ENDIF.
+
     LOOP AT component_names( node ) INTO DATA(lv_name).
-      DATA(lr_component) = component_of( node = node
-                                         name = lv_name ).
-      IF lr_component IS NOT BOUND.
+      " assigned from the node of this method, which is CHANGING, and not
+      " through component_of( ): a reference to a component of an IMPORTING
+      " parameter stays write-protected, and a value written through it is
+      " refused (CX_SY_DYN_CALL_ILLEGAL_TYPE, MOVE_TO_LIT_NOTALLOWED_NODATA)
+      IF lv_node_kind = `r`.
+        IF line_exists( lt_readonly[ table_line = lv_name ] ).
+          CONTINUE.
+        ENDIF.
+        ASSIGN lo_object->(lv_name) TO <component>.
+      ELSE.
+        ASSIGN COMPONENT lv_name OF STRUCTURE node TO <component>.
+      ENDIF.
+      IF sy-subrc <> 0.
         CONTINUE.
       ENDIF.
-      ASSIGN lr_component->* TO <component>.
       " what the class set itself is what the preview shows
       IF <component> IS NOT INITIAL.
         CONTINUE.

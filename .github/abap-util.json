@@ -1,6 +1,6 @@
 {
   "master": "abap-util/technical-api",
-  "commit": "11a0ec906f44f245ce8fb8b1715a1c2beb6ba3fc",
+  "commit": "4bb87df1b457d86b4b88915607b67d3db3155430",
   "rename": [
     [
       "zabaputil_cl_util_pdf_context",

@@ -4,10 +4,8 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
 
   PUBLIC SECTION.
 
-    " abap-toolkit - Utility Functions for ABAP Cloud & Standard ABAP
-    " version: `0.0.1`.
-    " origin: https://github.com/oblomov-dev/abap-toolkit
-    " author: https://github.com/oblomov-dev
+    " abap-util - a wrapper around the SAP environment for ABAP Cloud & Standard ABAP
+    " origin: https://github.com/abap-util/technical-api
     " license: MIT.
 
     CONSTANTS:
@@ -96,12 +94,14 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
         skip    TYPE abap_bool,
       END OF ty_s_msg_box.
 
+    "! Maps a SAP message type (E, A, X, W, S, I) to the UI5 message type
     CLASS-METHODS ui5_get_msg_type
       IMPORTING
         val           TYPE clike
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Renders messages of any kind as type, title and text of a message box; skip if none is a message
     CLASS-METHODS ui5_msg_box_format
       IMPORTING
         val           TYPE any
@@ -123,6 +123,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE ty_s_msg_box.
 
+    "! Reads the messages out of any data (exception, BAPIRET, SYMSG, BAL, T100, tables of them) as one table
     CLASS-METHODS msg_get_t
       IMPORTING
         !val          TYPE any
@@ -133,6 +134,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
     " depth guards the mutual recursion between these two (an include whose
     " expansion reaches itself would otherwise be an unbounded stack).
     " Optional and last in the list, so every existing caller is unaffected
+    "! Components of an included structure, includes resolved recursively
     CLASS-METHODS rtti_get_t_attri_by_include
       IMPORTING
         !type         TYPE REF TO cl_abap_datadescr
@@ -140,6 +142,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE abap_component_tab.
 
+    "! Resolves the includes of a component table recursively, at most 16 levels deep
     CLASS-METHODS expand_components
       IMPORTING
         val           TYPE abap_component_tab
@@ -147,22 +150,26 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE abap_component_tab.
 
+    "! Dereferences a data reference to its value; initial if the reference is not bound
     CLASS-METHODS unassign_data
       IMPORTING
         val           TYPE any
       RETURNING
         VALUE(result) TYPE REF TO data.
 
+    "! Class name of an object reference
     CLASS-METHODS rtti_get_classname_by_ref
       IMPORTING
         val           TYPE REF TO object
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Raises zabaputil_cx_util_pdf_error with the given text
     CLASS-METHODS x_raise
       IMPORTING
         v TYPE clike DEFAULT `CX_SY_SUBRC`.
 
+    "! Current UTC timestamp, long form
     CLASS-METHODS time_get_timestampl
       RETURNING
         VALUE(result) TYPE timestampl.
@@ -174,18 +181,21 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE timestamp.
 
+    "! Removes leading and trailing whitespace including tabs and line breaks
     CLASS-METHODS c_trim
       IMPORTING
         val           TYPE any
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Public attributes of an object with their type descriptions
     CLASS-METHODS rtti_get_t_attri_by_oref
       IMPORTING
         val           TYPE any
       RETURNING
         VALUE(result) TYPE abap_attrdescr_tab.
 
+    "! Components of a structure, a table line or a reference to one, includes resolved
     CLASS-METHODS rtti_get_t_attri_by_any
       IMPORTING
         val           TYPE any
@@ -246,12 +256,14 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE REF TO data.
 
+    "! Type kind of a data object (cl_abap_typedescr=>typekind_*)
     CLASS-METHODS rtti_get_type_kind
       IMPORTING
         val           TYPE any
       RETURNING
         VALUE(result) TYPE string.
 
+    "! True if the data object is character-like
     CLASS-METHODS rtti_check_clike
       IMPORTING
         val           TYPE any
@@ -270,6 +282,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
 
     " ========== String Extras ==========
 
+    "! Fills a text on the left up to a length (default pad character 0)
     CLASS-METHODS c_pad_left
       IMPORTING
         val           TYPE clike
@@ -278,6 +291,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Fills a text on the right up to a length
     CLASS-METHODS c_pad_right
       IMPORTING
         val           TYPE clike
@@ -286,6 +300,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Cuts a text to a maximum length and ends it with an ellipsis
     CLASS-METHODS c_truncate
       IMPORTING
         val           TYPE clike
@@ -377,6 +392,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE xstring.
 
+    "! True if the system is ABAP Cloud - decided once by whether the classic DDIC can be described
     CLASS-METHODS check_abap_cloud
       RETURNING
         VALUE(result) TYPE abap_bool.
@@ -400,32 +416,38 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
     " has to come from another API, it changes here and nowhere else.
     " Not meant: sy-subrc, sy-tabix and sy-index - those are the result of
     " the statement before them and have to be read where it stands
+    "! Date, time, user, system id and release of the current session
     CLASS-METHODS sy_get
       RETURNING
         VALUE(result) TYPE ty_s_sy.
 
+    "! Creates a UUID, 32 characters (cl_system_uuid, then GUID_CREATE)
     CLASS-METHODS uuid_get_c32
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Decodes base64 text to binary
     CLASS-METHODS conv_decode_x_base64
       IMPORTING
         val           TYPE string
       RETURNING
         VALUE(result) TYPE xstring.
 
+    "! Encodes binary as base64 text
     CLASS-METHODS conv_encode_x_base64
       IMPORTING
         val           TYPE xstring
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Converts UTF-8 binary to text
     CLASS-METHODS conv_get_string_by_xstring
       IMPORTING
         val           TYPE xstring
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Converts text to UTF-8 binary
     CLASS-METHODS conv_get_xstring_by_string
       IMPORTING
         val           TYPE string
@@ -449,6 +471,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
     " abap_true for values that can be rendered into a text without a
     " conversion dump - the elementary types. Anything structured (struct,
     " table, reference) must be excluded before a generic `|{ val }|`.
+    "! True if the value can go into a string template - character-like, hex or numeric
     CLASS-METHODS rtti_check_printable
       IMPORTING
         val           TYPE any
@@ -462,6 +485,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
     " the failing method for exceptions that carry no text of their own -
     " a CX_SY_MOVE_CAST_ERROR only says which types did not match, the
     " position says where.
+    "! Program, include and line where an exception was raised
     CLASS-METHODS error_get_source_position
       IMPORTING
         val           TYPE REF TO cx_root
@@ -474,12 +498,14 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
     " conversion error, DB object of an SQL error, ...). The general cx_root
     " attributes (PREVIOUS, TEXTID, IS_RESUMABLE, KERNEL_ERRID) are skipped -
     " the caller renders them itself or they carry no information.
+    "! Public attributes of an exception object as name / value rows
     CLASS-METHODS error_get_attributes
       IMPORTING
         val           TYPE REF TO cx_root
       RETURNING
         VALUE(result) TYPE ty_t_name_value.
 
+    "! Sets one message component (id, no, type, text, v1..4, ...) by its name in any message structure
     CLASS-METHODS msg_map
       IMPORTING
         name          TYPE clike
@@ -540,6 +566,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE ty_t_codepoint.
 
+    "! Escapes a text for HTML
     CLASS-METHODS c_escape_html
       IMPORTING
         val           TYPE clike
@@ -557,6 +584,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Rounds a number to a number of decimals (half up by default)
     CLASS-METHODS num_round
       IMPORTING
         val           TYPE decfloat34
@@ -565,12 +593,14 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE decfloat34.
 
+    "! Number of decimals of a currency
     CLASS-METHODS cur_get_decimals
       IMPORTING
         val           TYPE clike
       RETURNING
         VALUE(result) TYPE i.
 
+    "! Converts an amount from the internal two-decimal form to the decimals of its currency
     CLASS-METHODS cur_amount_to_external
       IMPORTING
         val           TYPE decfloat34
@@ -596,6 +626,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
       RETURNING
         VALUE(result) TYPE string.
 
+    "! Hash of a text as hex (SHA-256 by default)
     CLASS-METHODS hash_calculate
       IMPORTING
         val           TYPE clike
@@ -621,6 +652,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
     " superclass implements as well, so an app that inherits its
     " z2ui5_if_app passes. abap_false for a name that is not a class at all
     " (an interface, a data type, nothing)
+    "! True if the class implements the interface
     CLASS-METHODS rtti_check_class_impl_intf
       IMPORTING
         class         TYPE clike
@@ -634,6 +666,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
     " does not exist at all. The follow-up question to a "no" of
     " rtti_check_class_impl_intf, so a caller can say "broken" instead of
     " "does not exist". Not cached: it is asked once, after a failure
+    "! The exception that loading a class raises; initial if it loads or does not exist
     CLASS-METHODS rtti_get_class_load_error
       IMPORTING
         class         TYPE clike
@@ -648,6 +681,7 @@ CLASS zabaputil_cl_util_pdf_context DEFINITION
     " --rename`) all see and rewrite, a literal is none of the three. Pass
     " the variable unbound: the transpiled runtime describes a bound one by
     " the class of the object it points to
+    "! Name of the type a data reference is typed with
     CLASS-METHODS rtti_get_ref_type_name
       IMPORTING
         val           TYPE any
@@ -2137,17 +2171,20 @@ CLASS zabaputil_cl_util_pdf_context IMPLEMENTATION.
   METHOD html_get_plain.
 
     " one pass over the text: every tag becomes a blank (so that
-    " `<td>a</td><td>b</td>` does not read as `ab`), and an unclosed `<`
+    " `<td>a</td><td>b</td>` does not read as `ab`), and an unclosed tag
     " takes the rest of the text with it. The loop this used to be re-sliced
     " the remainder once per tag - quadratic over a long body, in the path
-    " that renders an HTML message for the box
+    " that renders an HTML message for the box. A tag starts with a letter,
+    " `/` or `!` after its `<` and holds no other `<`: a `<` of the text
+    " (`1 < 2<br>3`) ran to the `>` of the next tag and took the text
+    " between with it, and the cut below took everything after it
     result = val.
     result = replace( val   = result
-                      regex = `<[^>]*>`
+                      regex = `<[a-zA-Z/!][^<>]*>`
                       with  = ` `
                       occ   = 0 ) ##REGEX_POSIX.
-    DATA(lv_open) = find( val = result
-                          sub = `<` ).
+    DATA(lv_open) = find( val   = result
+                          regex = `<[a-zA-Z/!][^>]*$` ) ##REGEX_POSIX.
     IF lv_open >= 0.
       result = substring( val = result
                           len = lv_open ) && ` `.
@@ -3627,8 +3664,10 @@ CLASS zabaputil_cl_util_pdf_context IMPLEMENTATION.
 
   METHOD hash_calculate.
 
+    " a string, as IF_ALGORITHM is typed: a dynamic call does not convert its
+    " actual parameters, and a C field there is CX_SY_DYN_CALL_ILLEGAL_TYPE
     DATA lv_class TYPE string.
-    DATA lv_alg   TYPE c LENGTH 10.
+    DATA lv_alg   TYPE string.
     DATA lv_data  TYPE string.
 
     lv_alg = to_upper( c_trim( algorithm ) ).
@@ -3650,8 +3689,10 @@ CLASS zabaputil_cl_util_pdf_context IMPLEMENTATION.
 
   METHOD hash_calculate_raw.
 
+    " a string, as IF_ALGORITHM is typed: a dynamic call does not convert its
+    " actual parameters, and a C field there is CX_SY_DYN_CALL_ILLEGAL_TYPE
     DATA lv_class TYPE string.
-    DATA lv_alg   TYPE c LENGTH 10.
+    DATA lv_alg   TYPE string.
 
     lv_alg = to_upper( c_trim( algorithm ) ).
     TRY.

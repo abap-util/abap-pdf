@@ -163,14 +163,17 @@ for (const chunk of implChunks) {
 const text = rename(out.join('\n')).replace(/\n(\s*\n){2,}/g, '\n\n');
 
 const target = path.join(ROOT, 'src');
+// the copies carry no test include: the flag goes, with the indentation of
+// its line - left behind, it moved </VSEOCLASS> and abapGit wrote the file
+// back differently on the next pull
 fs.writeFileSync(path.join(target, 'zabaputil_cl_util_pdf_context.clas.abap'), text);
 fs.writeFileSync(path.join(target, 'zabaputil_cl_util_pdf_context.clas.xml'),
   rename(fs.readFileSync(path.join(master, 'src', 'zabaputil_cl_util_util_context.clas.xml'), 'utf8'))
-    .replace('<WITH_UNIT_TESTS>X</WITH_UNIT_TESTS>\n', ''));
+    .replace(/^[ \t]*<WITH_UNIT_TESTS>X<\/WITH_UNIT_TESTS>\n/m, ''));
 fs.writeFileSync(path.join(target, 'zabaputil_cx_util_pdf_error.clas.abap'), rename(exception));
 fs.writeFileSync(path.join(target, 'zabaputil_cx_util_pdf_error.clas.xml'),
   rename(fs.readFileSync(path.join(master, 'src', 'zabaputil_cx_util_util_error.clas.xml'), 'utf8'))
-    .replace('<WITH_UNIT_TESTS>X</WITH_UNIT_TESTS>\n', ''));
+    .replace(/^[ \t]*<WITH_UNIT_TESTS>X<\/WITH_UNIT_TESTS>\n/m, ''));
 
 console.log(`vendor-context: ${keep.size} members of ${new Set([...members.keys(), ...methods.keys()]).size}, ` +
   `${text.split('\n').length} lines`);
