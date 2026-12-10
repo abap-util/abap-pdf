@@ -105,14 +105,13 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD font.
-    result = NEW zabaputil_cl_util_pdf_font_ttf( content  = content
-                                            resource = `F1`
-                                            subset   = subset ).
+    CREATE OBJECT result TYPE zabaputil_cl_util_pdf_font_ttf EXPORTING content = content resource = `F1` subset = subset.
   ENDMETHOD.
 
   METHOD rendered.
     " the file with the objects of the font, not deflated, in hex
-    DATA(lo_writer) = NEW zabaputil_cl_util_pdf_writer( abap_false ).
+    DATA lo_writer TYPE REF TO zabaputil_cl_util_pdf_writer.
+    CREATE OBJECT lo_writer TYPE zabaputil_cl_util_pdf_writer EXPORTING COMPRESS = abap_false.
     result = lo_writer->render( font->write( lo_writer ) ).
   ENDMETHOD.
 
@@ -121,15 +120,15 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD name_from_table.
-    DATA(lo_font) = NEW zabaputil_cl_util_pdf_font_ttf( content  = font_format_4( )
-                                                   resource = `F3` ).
+    DATA lo_font TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    CREATE OBJECT lo_font TYPE zabaputil_cl_util_pdf_font_ttf EXPORTING content = font_format_4( ) resource = `F3`.
     cl_abap_unit_assert=>assert_equals( exp = `TestFont` act = lo_font->name( ) ).
     cl_abap_unit_assert=>assert_equals( exp = `F3` act = lo_font->zabaputil_if_util_pdf_font~resource( ) ).
   ENDMETHOD.
 
   METHOD glyph_format_4.
-    DATA(lo_font) = NEW zabaputil_cl_util_pdf_font_ttf( content  = font_format_4( )
-                                                   resource = `F1` ).
+    DATA lo_font TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    CREATE OBJECT lo_font TYPE zabaputil_cl_util_pdf_font_ttf EXPORTING content = font_format_4( ) resource = `F1`.
     cl_abap_unit_assert=>assert_equals( exp = 1 act = lo_font->glyph( 65 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 2 act = lo_font->glyph( 66 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 0 act = lo_font->glyph( 64 ) ).
@@ -140,8 +139,8 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD glyph_format_12.
-    DATA(lo_font) = NEW zabaputil_cl_util_pdf_font_ttf( content  = font_format_12( )
-                                                   resource = `F1` ).
+    DATA lo_font TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    CREATE OBJECT lo_font TYPE zabaputil_cl_util_pdf_font_ttf EXPORTING content = font_format_12( ) resource = `F1`.
     cl_abap_unit_assert=>assert_equals( exp = 1 act = lo_font->glyph( 65 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 2 act = lo_font->glyph( 66 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 3 act = lo_font->glyph( 128512 ) ).
@@ -161,6 +160,8 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD width_of_text.
+    DATA temp1 TYPE xstring.
+    DATA lv_text TYPE string.
     " A 600 + B 700, and 500 for the missing glyph
     cl_abap_unit_assert=>assert_equals( exp = `13`
                                         act = num( font( font_format_4( ) )->width( val  = `AB`
@@ -168,7 +169,8 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = `11`
                                         act = num( font( font_format_4( ) )->width( val  = `Ax`
                                                                                     size = 10 ) ) ).
-    DATA(lv_text) = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( `F09F9880` ) ).
+    temp1 = `F09F9880`.
+    lv_text = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( temp1 ).
     cl_abap_unit_assert=>assert_equals( exp = `8`
                                         act = num( font( font_format_12( ) )->width( val  = lv_text
                                                                                      size = 10 ) ) ).
@@ -180,68 +182,104 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD write_objects.
-    DATA(lo_font) = font( font_format_4( ) ).
+    DATA lo_font TYPE REF TO zabaputil_if_util_pdf_font.
+    DATA lv_hex TYPE string.
+    DATA lv_expect TYPE string.
+    DATA temp1 TYPE xsdboolean.
+    DATA temp2 TYPE xsdboolean.
+    DATA temp3 TYPE xsdboolean.
+    DATA temp4 TYPE xsdboolean.
+    DATA temp5 TYPE xsdboolean.
+    DATA lv_file TYPE string.
+    DATA temp6 TYPE xsdboolean.
+    lo_font = font( font_format_4( ) ).
     lo_font->encode( `AB` ).
-    DATA(lv_hex) = rendered( lo_font ).
+    lv_hex = rendered( lo_font ).
 
     " the file, its descriptor, the font of the glyphs, the map back to
     " Unicode and the composite font - the last one is the font dictionary
-    DATA(lv_expect) = zabaputil_cl_util_pdf_writer=>hex( |1 0 obj\n<< /Length1 668 /Length 668 >>\nstream\n| ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    lv_expect = zabaputil_cl_util_pdf_writer=>hex( |1 0 obj\n<< /Length1 668 /Length 668 >>\nstream\n| ).
+    temp1 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp1 ).
     lv_expect = zabaputil_cl_util_pdf_writer=>hex(
         `<< /Type /FontDescriptor /FontName /TestFont /Flags 4 /FontBBox [50 0 700 700] ` &&
         `/ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 1 0 R >>` ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    temp2 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp2 ).
     lv_expect = zabaputil_cl_util_pdf_writer=>hex(
         `/FontDescriptor 2 0 R /DW 1000 /W [ 1 [600] 2 [700] ] /CIDToGIDMap /Identity >>` ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    temp3 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp3 ).
     lv_expect = zabaputil_cl_util_pdf_writer=>hex( |2 beginbfchar\n<0001> <0041>\n<0002> <0042>\nendbfchar\n| ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    temp4 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp4 ).
     lv_expect = zabaputil_cl_util_pdf_writer=>hex(
         |5 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /TestFont /Encoding /Identity-H | &&
         |/DescendantFonts [3 0 R] /ToUnicode 4 0 R >>| ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    temp5 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp5 ).
     " the font file itself is in the PDF, byte for byte
-    DATA lv_file TYPE string.
     lv_file = font_format_4( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_file ) ).
+    temp6 = boolc( lv_hex CS lv_file ).
+    cl_abap_unit_assert=>assert_true( temp6 ).
   ENDMETHOD.
 
   METHOD write_used_glyphs_only.
     " B twice, a missing character and no A: one width for B, one for
     " the missing glyph - and the missing glyph maps to no character
-    DATA(lo_font) = font( font_format_4( ) ).
+    DATA lo_font TYPE REF TO zabaputil_if_util_pdf_font.
+    DATA lv_hex TYPE string.
+    DATA lv_expect TYPE string.
+    DATA temp7 TYPE xsdboolean.
+    DATA temp8 TYPE xsdboolean.
+    lo_font = font( font_format_4( ) ).
     lo_font->encode( `BxB` ).
-    DATA(lv_hex) = rendered( lo_font ).
-    DATA(lv_expect) = zabaputil_cl_util_pdf_writer=>hex( `/W [ 0 [500] 2 [700] ]` ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    lv_hex = rendered( lo_font ).
+    lv_expect = zabaputil_cl_util_pdf_writer=>hex( `/W [ 0 [500] 2 [700] ]` ).
+    temp7 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp7 ).
     lv_expect = zabaputil_cl_util_pdf_writer=>hex( |1 beginbfchar\n<0002> <0042>\nendbfchar\n| ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    temp8 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp8 ).
   ENDMETHOD.
 
   METHOD write_astral.
-    DATA(lv_text) = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( `F09F9880` ) ).
-    DATA(lo_font) = font( font_format_12( ) ).
+    DATA temp2 TYPE xstring.
+    DATA lv_text TYPE string.
+    DATA lo_font TYPE REF TO zabaputil_if_util_pdf_font.
+    DATA lv_hex TYPE string.
+    DATA lv_expect TYPE string.
+    DATA temp9 TYPE xsdboolean.
+    DATA temp10 TYPE xsdboolean.
+    temp2 = `F09F9880`.
+    lv_text = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( temp2 ).
+    lo_font = font( font_format_12( ) ).
     cl_abap_unit_assert=>assert_equals( exp = `<0003>` act = lo_font->encode( lv_text ) ).
-    DATA(lv_hex) = rendered( lo_font ).
-    DATA(lv_expect) = zabaputil_cl_util_pdf_writer=>hex( |<0003> <D83DDE00>\n| ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    lv_hex = rendered( lo_font ).
+    lv_expect = zabaputil_cl_util_pdf_writer=>hex( |<0003> <D83DDE00>\n| ).
+    temp9 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp9 ).
     lv_expect = zabaputil_cl_util_pdf_writer=>hex( `/W [ 3 [800] ]` ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_expect ) ).
+    temp10 = boolc( lv_hex CS lv_expect ).
+    cl_abap_unit_assert=>assert_true( temp10 ).
   ENDMETHOD.
 
   METHOD subset_used_glyphs.
     " A only: the missing glyph and A are kept, B is empty - and the file
     " is a font that reads as the original did
     DATA lo_ttf TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    DATA lv_file TYPE xstring.
+    DATA temp11 TYPE xsdboolean.
+    DATA lo_again TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    DATA temp12 TYPE xsdboolean.
     lo_ttf ?= font( content = font_format_4( )
                     subset  = abap_true ).
     lo_ttf->zabaputil_if_util_pdf_font~encode( `A` ).
-    DATA(lv_file) = lo_ttf->file( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( xstrlen( lv_file ) < xstrlen( font_format_4( ) ) ) ).
+    lv_file = lo_ttf->file( ).
+    temp11 = boolc( xstrlen( lv_file ) < xstrlen( font_format_4( ) ) ).
+    cl_abap_unit_assert=>assert_true( temp11 ).
 
-    DATA(lo_again) = NEW zabaputil_cl_util_pdf_font_ttf( content  = lv_file
-                                                    resource = `F2` ).
+    CREATE OBJECT lo_again TYPE zabaputil_cl_util_pdf_font_ttf EXPORTING content = lv_file resource = `F2`.
     cl_abap_unit_assert=>assert_equals( exp = `TestFont` act = lo_again->name( ) ).
     cl_abap_unit_assert=>assert_equals( exp = 1 act = lo_again->glyph( 65 ) ).
     cl_abap_unit_assert=>assert_equals( exp = 2 act = lo_again->glyph( 66 ) ).
@@ -253,23 +291,30 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
     lo_ttf ?= font( content = font_format_4( )
                     subset  = abap_true ).
     lo_ttf->zabaputil_if_util_pdf_font~encode( `AB` ).
-    cl_abap_unit_assert=>assert_true( xsdbool( xstrlen( lo_ttf->file( ) ) > xstrlen( lv_file ) ) ).
+    temp12 = boolc( xstrlen( lo_ttf->file( ) ) > xstrlen( lv_file ) ).
+    cl_abap_unit_assert=>assert_true( temp12 ).
     " the 4-byte aligned tables: the file is a multiple of four
     cl_abap_unit_assert=>assert_equals( exp = 0 act = xstrlen( lv_file ) MOD 4 ).
   ENDMETHOD.
 
   METHOD subset_name_and_file.
     " a subset has a name of its own: six capitals, a plus, the name
-    DATA(lo_font) = font( content = font_format_4( )
+    DATA lo_font TYPE REF TO zabaputil_if_util_pdf_font.
+    DATA lv_hex TYPE string.
+    DATA temp13 TYPE xsdboolean.
+    DATA temp14 TYPE xsdboolean.
+    DATA lo_ttf TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    lo_font = font( content = font_format_4( )
                           subset  = abap_true ).
     lo_font->encode( `A` ).
-    DATA(lv_hex) = rendered( lo_font ).
+    lv_hex = rendered( lo_font ).
+    temp13 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `+TestFont /Encoding /Identity-H` ) ).
     cl_abap_unit_assert=>assert_true(
-        xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `+TestFont /Encoding /Identity-H` ) ) ).
+        temp13 ).
+    temp14 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/BaseFont /TestFont` ) ).
     cl_abap_unit_assert=>assert_false(
-        xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/BaseFont /TestFont` ) ) ).
+        temp14 ).
     " without subsetting the file is embedded as it is
-    DATA lo_ttf TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
     lo_ttf ?= font( font_format_4( ) ).
     cl_abap_unit_assert=>assert_equals( exp = font_format_4( ) act = lo_ttf->file( ) ).
   ENDMETHOD.
@@ -277,23 +322,37 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
   METHOD fallback_of_std_font.
     " Helvetica has no U+1F600: it is written in the embedded font, between
     " the pieces Helvetica writes
-    DATA(lv_smiley) = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( `F09F9880` ) ).
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
-    DATA(lo_ttf) = lo_pdf->font_ttf( font_format_12( ) ).
-    DATA(lo_helvetica) = lo_pdf->font( `Helvetica` ).
+    DATA temp3 TYPE xstring.
+    DATA lv_smiley TYPE string.
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_ttf TYPE REF TO zabaputil_if_util_pdf_font.
+    DATA lo_helvetica TYPE REF TO zabaputil_if_util_pdf_font.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_content TYPE string.
+    DATA temp15 TYPE xsdboolean.
+    DATA temp16 TYPE xsdboolean.
+    DATA temp17 TYPE xsdboolean.
+    temp3 = `F09F9880`.
+    lv_smiley = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( temp3 ).
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_ttf = lo_pdf->font_ttf( font_format_12( ) ).
+    lo_helvetica = lo_pdf->font( `Helvetica` ).
     lo_pdf->set_fallback_font( lo_ttf ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( font = lo_helvetica
                        size = 10 ).
     lo_page->text( x   = 100
                    y   = 100
                    val = |A{ lv_smiley }B| ).
-    DATA(lv_content) = lo_page->content( ).
+    lv_content = lo_page->content( ).
     cl_abap_unit_assert=>assert_equals( exp = 3 act = count( val = lv_content sub = `BT ` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `BT /F2 10 Tf 100 741.89 Td <41> Tj ET` ) ).
+    temp15 = boolc( lv_content CS `BT /F2 10 Tf 100 741.89 Td <41> Tj ET` ).
+    cl_abap_unit_assert=>assert_true( temp15 ).
     " A is 6.67 wide in Helvetica, the smiley 8 in the test font
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `BT /F1 10 Tf 106.67 741.89 Td <0003> Tj ET` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS `BT /F2 10 Tf 114.67 741.89 Td <42> Tj ET` ) ).
+    temp16 = boolc( lv_content CS `BT /F1 10 Tf 106.67 741.89 Td <0003> Tj ET` ).
+    cl_abap_unit_assert=>assert_true( temp16 ).
+    temp17 = boolc( lv_content CS `BT /F2 10 Tf 114.67 741.89 Td <42> Tj ET` ).
+    cl_abap_unit_assert=>assert_true( temp17 ).
     cl_abap_unit_assert=>assert_equals( exp = `21.34`
                                         act = num( lo_helvetica->width( val  = |A{ lv_smiley }B|
                                                                         size = 10 ) ) ).
@@ -303,9 +362,15 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
   METHOD missing_characters.
     " a question mark of a standard font, the missing glyph of an
     " embedded one - each character once
-    DATA(lv_omega) = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( `CEA9` ) ).
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    DATA temp4 TYPE xstring.
+    DATA lv_omega TYPE string.
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA temp5 TYPE string_table.
+    temp4 = `CEA9`.
+    lv_omega = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( temp4 ).
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( lo_pdf->font( `Helvetica` ) ).
     lo_page->text( x   = 10
                    y   = 10
@@ -314,7 +379,10 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
     lo_page->text( x   = 10
                    y   = 20
                    val = `AZ` ).
-    cl_abap_unit_assert=>assert_equals( exp = VALUE string_table( ( lv_omega ) ( `Z` ) )
+    CLEAR temp5.
+    INSERT lv_omega INTO TABLE temp5.
+    INSERT `Z` INTO TABLE temp5.
+    cl_abap_unit_assert=>assert_equals( exp = temp5
                                         act = lo_pdf->missing_chars( ) ).
     cl_abap_unit_assert=>assert_equals( exp = lv_omega
                                         act = zabaputil_cl_util_pdf_font_std=>char( 937 ) ).
@@ -322,9 +390,19 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
 
   METHOD pdfa_document.
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA temp18 TYPE xsdboolean.
+    DATA temp19 TYPE xsdboolean.
+    DATA temp20 TYPE xsdboolean.
+    DATA temp21 TYPE xsdboolean.
+    DATA temp22 TYPE xsdboolean.
+    DATA temp23 TYPE xsdboolean.
+    DATA temp24 TYPE xsdboolean.
+    DATA temp25 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->set_pdfa( )->set_info( title = `T & C` ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( lo_pdf->font_ttf( font_format_4( ) ) ).
     lo_page->text( x   = 10
                    y   = 10
@@ -339,36 +417,53 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
     cl_abap_unit_assert=>assert_equals( exp = zabaputil_cl_util_pdf_writer=>hex( `%PDF-1.7` )
                                         act = substring( val = lv_hex
                                                          len = 16 ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( ` /ID [<` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Type /Metadata /Subtype /XML` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1)` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>` ) ) ).
+    temp18 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( ` /ID [<` ) ).
+    cl_abap_unit_assert=>assert_true( temp18 ).
+    temp19 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Type /Metadata /Subtype /XML` ) ).
+    cl_abap_unit_assert=>assert_true( temp19 ).
+    temp20 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1)` ) ).
+    cl_abap_unit_assert=>assert_true( temp20 ).
+    temp21 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>` ) ).
+    cl_abap_unit_assert=>assert_true( temp21 ).
     " the title in the metadata as in the info dictionary, escaped
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<rdf:li xml:lang="x-default">T &amp; C</rdf:li>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdf:Producer>abap-util</pdf:Producer>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( ` /CreationDate (D:` ) ) ).
+    temp22 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<rdf:li xml:lang="x-default">T &amp; C</rdf:li>` ) ).
+    cl_abap_unit_assert=>assert_true( temp22 ).
+    temp23 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdf:Producer>abap-util</pdf:Producer>` ) ).
+    cl_abap_unit_assert=>assert_true( temp23 ).
+    temp24 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( ` /CreationDate (D:` ) ).
+    cl_abap_unit_assert=>assert_true( temp24 ).
     " a link is printed
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Subtype /Link /F 4 ` ) ) ).
+    temp25 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Subtype /Link /F 4 ` ) ).
+    cl_abap_unit_assert=>assert_true( temp25 ).
   ENDMETHOD.
 
   METHOD pdfa_refused.
     " a standard font is not embedded
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+        DATA lx TYPE REF TO zabaputil_cx_util_pdf_error.
+        DATA temp26 TYPE xsdboolean.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+        DATA temp27 TYPE xsdboolean.
+    DATA ls_form TYPE zabaputil_cl_util_pdf_form=>ty_s_form.
+        DATA temp28 TYPE xsdboolean.
+    DATA temp7 TYPE zabaputil_cl_util_pdf_form=>ty_t_element.
+    DATA temp8 LIKE LINE OF temp7.
+    DATA lv_hex TYPE string.
+    DATA temp29 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
     lo_pdf->set_pdfa( ).
     lo_pdf->add_page( )->set_font( lo_pdf->font( `Helvetica` ) ).
     TRY.
         lo_pdf->render( ).
         cl_abap_unit_assert=>fail( ).
-      CATCH zabaputil_cx_util_pdf_error INTO DATA(lx).
-        cl_abap_unit_assert=>assert_true( xsdbool( lx->get_text( ) CS `Helvetica` ) ).
+      CATCH zabaputil_cx_util_pdf_error INTO lx.
+        temp26 = boolc( lx->get_text( ) CS `Helvetica` ).
+        cl_abap_unit_assert=>assert_true( temp26 ).
     ENDTRY.
     " the missing glyph is not shown
     lo_pdf = zabaputil_cl_util_pdf=>create( ).
     lo_pdf->set_pdfa( ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( lo_pdf->font_ttf( font_format_4( ) ) ).
     lo_page->text( x   = 10
                    y   = 10
@@ -377,33 +472,43 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
         lo_pdf->render( ).
         cl_abap_unit_assert=>fail( ).
       CATCH zabaputil_cx_util_pdf_error INTO lx.
-        cl_abap_unit_assert=>assert_true( xsdbool( lx->get_text( ) CS `no glyph for Z` ) ).
+        temp27 = boolc( lx->get_text( ) CS `no glyph for Z` ).
+        cl_abap_unit_assert=>assert_true( temp27 ).
     ENDTRY.
     " a PDF/A form needs a font to embed
-    DATA(ls_form) = zabaputil_cl_util_pdf_form=>new_form( ).
+    ls_form = zabaputil_cl_util_pdf_form=>new_form( ).
     ls_form-pdfa = abap_true.
     TRY.
         zabaputil_cl_util_pdf_form=>build( ls_form ).
         cl_abap_unit_assert=>fail( ).
       CATCH zabaputil_cx_util_pdf_error INTO lx.
-        cl_abap_unit_assert=>assert_true( xsdbool( lx->get_text( ) CS `fallback_font` ) ).
+        temp28 = boolc( lx->get_text( ) CS `fallback_font` ).
+        cl_abap_unit_assert=>assert_true( temp28 ).
     ENDTRY.
     " with it, no standard font is asked for
     ls_form-fallback_font = font_format_4( ).
-    ls_form-t_element = VALUE #( ( type = zabaputil_cl_util_pdf_form=>cs_type-text text = `AB` ) ).
-    DATA lv_hex TYPE string.
+    CLEAR temp7.
+    temp8-type = zabaputil_cl_util_pdf_form=>cs_type-text.
+    temp8-text = `AB`.
+    INSERT temp8 INTO TABLE temp7.
+    ls_form-t_element = temp7.
     lv_hex = zabaputil_cl_util_pdf_form=>render( ls_form ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `pdfaid:part` ) ) ).
+    temp29 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `pdfaid:part` ) ).
+    cl_abap_unit_assert=>assert_true( temp29 ).
   ENDMETHOD.
 
   METHOD not_a_font.
+        DATA temp9 TYPE xstring.
+        DATA temp10 TYPE xstring.
     TRY.
-        font( CONV xstring( `255044462D312E340A25E2E3CFD30A00` ) ).
+        temp9 = `255044462D312E340A25E2E3CFD30A00`.
+        font( temp9 ).
         cl_abap_unit_assert=>fail( ).
       CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
     ENDTRY.
     TRY.
-        font( CONV xstring( `0001` ) ).
+        temp10 = `0001`.
+        font( temp10 ).
         cl_abap_unit_assert=>fail( ).
       CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
     ENDTRY.
@@ -413,25 +518,34 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
     " OTTO: an OpenType font with CFF outlines - here the test font under
     " that name. It is embedded whole, as an OpenType font program
     DATA lv_hex TYPE string.
+    DATA lv_otf TYPE xstring.
+    DATA lo_ttf TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    DATA lv_rendered TYPE string.
+    DATA temp30 TYPE xsdboolean.
+    DATA temp31 TYPE xsdboolean.
+    DATA temp32 TYPE xsdboolean.
+    DATA temp33 TYPE xsdboolean.
     lv_hex = font_format_4( ).
     lv_hex = `4F54544F` && substring( val = lv_hex
                                       off = 8 ).
-    DATA lv_otf TYPE xstring.
     lv_otf = lv_hex.
-    DATA lo_ttf TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
     lo_ttf ?= font( content = lv_otf
                     subset  = abap_true ).
     lo_ttf->zabaputil_if_util_pdf_font~encode( `A` ).
     cl_abap_unit_assert=>assert_equals( exp = lv_otf act = lo_ttf->file( ) ).
-    DATA(lv_rendered) = rendered( lo_ttf ).
+    lv_rendered = rendered( lo_ttf ).
+    temp30 = boolc( lv_rendered CS zabaputil_cl_util_pdf_writer=>hex( `<< /Subtype /OpenType /Length` ) ).
     cl_abap_unit_assert=>assert_true(
-        xsdbool( lv_rendered CS zabaputil_cl_util_pdf_writer=>hex( `<< /Subtype /OpenType /Length` ) ) ).
+        temp30 ).
+    temp31 = boolc( lv_rendered CS zabaputil_cl_util_pdf_writer=>hex( `/StemV 80 /FontFile3 1 0 R >>` ) ).
     cl_abap_unit_assert=>assert_true(
-        xsdbool( lv_rendered CS zabaputil_cl_util_pdf_writer=>hex( `/StemV 80 /FontFile3 1 0 R >>` ) ) ).
+        temp31 ).
+    temp32 = boolc( lv_rendered CS zabaputil_cl_util_pdf_writer=>hex( `/Subtype /CIDFontType0 /BaseFont /TestFont ` ) ).
     cl_abap_unit_assert=>assert_true(
-        xsdbool( lv_rendered CS zabaputil_cl_util_pdf_writer=>hex( `/Subtype /CIDFontType0 /BaseFont /TestFont ` ) ) ).
+        temp32 ).
+    temp33 = boolc( lv_rendered CS zabaputil_cl_util_pdf_writer=>hex( `CIDToGIDMap` ) ).
     cl_abap_unit_assert=>assert_false(
-        xsdbool( lv_rendered CS zabaputil_cl_util_pdf_writer=>hex( `CIDToGIDMap` ) ) ).
+        temp33 ).
   ENDMETHOD.
 
   METHOD collection_font.
@@ -441,8 +555,17 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
     DATA lv_x4   TYPE x LENGTH 4.
     DATA lv_off  TYPE i.
     DATA lv_value TYPE i.
+    DATA lv_tables TYPE i.
+    DATA lv_ttc TYPE xstring.
+    DATA lo_ttf TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    DATA lv_file TYPE xstring.
+    DATA temp11 TYPE string.
+    DATA lo_again TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+    DATA lo_none TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
+        DATA lx TYPE REF TO zabaputil_cx_util_pdf_error.
+        DATA temp34 TYPE xsdboolean.
     lv_font = font_format_4( ).
-    DATA(lv_tables) = 10.
+    lv_tables = 10.
     DO lv_tables TIMES.
       lv_off = ( 12 + ( sy-index - 1 ) * 16 + 8 ) * 2.
       lv_x4 = substring( val = lv_font
@@ -455,35 +578,33 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
                            len = lv_off ) && lv_x4 && substring( val = lv_font
                                                                  off = lv_off + 8 ).
     ENDDO.
-    DATA lv_ttc TYPE xstring.
     lv_ttc = `7474636600010000` && `00000001` && `00000010` && lv_font.
 
-    DATA lo_ttf TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
     lo_ttf ?= font( lv_ttc ).
     cl_abap_unit_assert=>assert_equals( exp = `TestFont` act = lo_ttf->name( ) ).
     cl_abap_unit_assert=>assert_equals( exp = 2 act = lo_ttf->glyph( 66 ) ).
     " embedded: a TrueType file of its own, also without subsetting
-    DATA(lv_file) = lo_ttf->file( ).
-    cl_abap_unit_assert=>assert_equals( exp = `00010000` act = CONV string( lv_file(4) ) ).
-    DATA(lo_again) = NEW zabaputil_cl_util_pdf_font_ttf( content  = lv_file
-                                                    resource = `F2` ).
+    lv_file = lo_ttf->file( ).
+    temp11 = lv_file(4).
+    cl_abap_unit_assert=>assert_equals( exp = `00010000` act = temp11 ).
+    CREATE OBJECT lo_again TYPE zabaputil_cl_util_pdf_font_ttf EXPORTING content = lv_file resource = `F2`.
     cl_abap_unit_assert=>assert_equals( exp = 1 act = lo_again->glyph( 65 ) ).
 
     " a font the collection does not have
-    DATA lo_none TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
     TRY.
-        lo_none = NEW #( content  = lv_ttc
-                         resource = `F1`
-                         index    = 1 ).
+        CREATE OBJECT lo_none EXPORTING content = lv_ttc resource = `F1` index = 1.
         cl_abap_unit_assert=>fail( ).
-      CATCH zabaputil_cx_util_pdf_error INTO DATA(lx).
-        cl_abap_unit_assert=>assert_true( xsdbool( lx->get_text( ) CS `no font 1` ) ).
+      CATCH zabaputil_cx_util_pdf_error INTO lx.
+        temp34 = boolc( lx->get_text( ) CS `no font 1` ).
+        cl_abap_unit_assert=>assert_true( temp34 ).
     ENDTRY.
   ENDMETHOD.
 
   METHOD collection.
+        DATA temp12 TYPE xstring.
     TRY.
-        font( CONV xstring( `74746366000200000000000200000014` ) ).
+        temp12 = `74746366000200000000000200000014`.
+        font( temp12 ).
         cl_abap_unit_assert=>fail( ).
       CATCH zabaputil_cx_util_pdf_error ##NO_HANDLER.
     ENDTRY.
@@ -491,8 +612,10 @@ CLASS ltcl_font_ttf IMPLEMENTATION.
 
   METHOD truncated.
     " the directory is there, the tables behind it are not
-    DATA(lv_font) = font_format_4( ).
-    DATA(lv_head) = lv_font(200).
+    DATA lv_font TYPE xstring.
+    DATA lv_head TYPE xstring.
+    lv_font = font_format_4( ).
+    lv_head = lv_font(200).
     TRY.
         font( lv_head ).
         cl_abap_unit_assert=>fail( ).

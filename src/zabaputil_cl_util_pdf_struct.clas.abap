@@ -31,7 +31,7 @@ CLASS zabaputil_cl_util_pdf_struct DEFINITION
         "! the number of its page object in the file
         id   TYPE i,
       END OF ty_s_page.
-    TYPES ty_t_page TYPE STANDARD TABLE OF ty_s_page WITH EMPTY KEY.
+    TYPES ty_t_page TYPE STANDARD TABLE OF ty_s_page WITH DEFAULT KEY.
 
     "! Switch the structure on: the root of the tree, a Document, is made
     METHODS activate.
@@ -160,9 +160,9 @@ CLASS zabaputil_cl_util_pdf_struct DEFINITION
       END OF ty_s_kid.
 
     " the row index is the element
-    DATA mt_element TYPE STANDARD TABLE OF ty_s_element WITH EMPTY KEY.
-    DATA mt_kid     TYPE STANDARD TABLE OF ty_s_kid WITH EMPTY KEY.
-    DATA mt_open    TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    DATA mt_element TYPE STANDARD TABLE OF ty_s_element WITH DEFAULT KEY.
+    DATA mt_kid     TYPE STANDARD TABLE OF ty_s_kid WITH DEFAULT KEY.
+    DATA mt_open    TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
     DATA mv_active  TYPE abap_bool.
 
     "! The standard structure types of PDF 1.7, each between two blanks
@@ -177,12 +177,15 @@ ENDCLASS.
 CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
 
   METHOD activate.
+    DATA temp9 TYPE zabaputil_cl_util_pdf_struct=>ty_s_element.
 
     IF mv_active = abap_true.
       RETURN.
     ENDIF.
     mv_active = abap_true.
-    INSERT VALUE #( tag = `Document` ) INTO TABLE mt_element.
+    CLEAR temp9.
+    temp9-tag = `Document`.
+    INSERT temp9 INTO TABLE mt_element.
 
   ENDMETHOD.
 
@@ -202,12 +205,18 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD add.
+    DATA temp10 TYPE string.
+    DATA lv_tag TYPE string.
+    DATA lv_parent LIKE parent.
+    DATA temp11 TYPE zabaputil_cl_util_pdf_struct=>ty_s_element.
+    DATA temp12 TYPE zabaputil_cl_util_pdf_struct=>ty_s_kid.
 
     IF mv_active = abap_false.
       RETURN.
     ENDIF.
 
-    DATA(lv_tag) = condense( CONV string( tag ) ).
+    temp10 = tag.
+    lv_tag = condense( temp10 ).
     " a type of its own would need a role map - there is none; h1 is not H1
     IF lv_tag IS INITIAL OR lv_tag CA ` ` OR find( val  = standard_types( )
                                                    sub  = | { lv_tag } |
@@ -217,20 +226,24 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
           val = |PDF: { lv_tag } is no standard structure type|.
     ENDIF.
 
-    DATA(lv_parent) = parent.
+    lv_parent = parent.
     IF lv_parent < 1 OR lv_parent > lines( mt_element ).
       lv_parent = current( ).
     ENDIF.
 
-    INSERT VALUE #( tag    = lv_tag
-                    parent = lv_parent
-                    alt    = alt
-                    scope  = scope
-                    lang   = lang ) INTO TABLE mt_element.
+    CLEAR temp11.
+    temp11-tag = lv_tag.
+    temp11-parent = lv_parent.
+    temp11-alt = alt.
+    temp11-scope = scope.
+    temp11-lang = lang.
+    INSERT temp11 INTO TABLE mt_element.
     result = lines( mt_element ).
-    INSERT VALUE #( element = lv_parent
-                    kind    = cs_kid-element
-                    number  = result ) INTO TABLE mt_kid.
+    CLEAR temp12.
+    temp12-element = lv_parent.
+    temp12-kind = cs_kid-element.
+    temp12-number = result.
+    INSERT temp12 INTO TABLE mt_kid.
 
   ENDMETHOD.
 
@@ -258,47 +271,69 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD current.
+      FIELD-SYMBOLS <temp13> LIKE LINE OF mt_open.
+      DATA temp14 LIKE sy-tabix.
 
     IF mv_active = abap_false.
       RETURN.
     ENDIF.
     result = 1.
     IF mt_open IS NOT INITIAL.
-      result = mt_open[ lines( mt_open ) ].
+      temp14 = sy-tabix.
+      READ TABLE mt_open INDEX lines( mt_open ) ASSIGNING <temp13>.
+      sy-tabix = temp14.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      result = <temp13>.
     ENDIF.
 
   ENDMETHOD.
 
   METHOD tag.
+      FIELD-SYMBOLS <temp15> LIKE LINE OF mt_element.
+      DATA temp16 LIKE sy-tabix.
 
     IF id >= 1 AND id <= lines( mt_element ).
-      result = mt_element[ id ]-tag.
+      temp16 = sy-tabix.
+      READ TABLE mt_element INDEX id ASSIGNING <temp15>.
+      sy-tabix = temp16.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      result = <temp15>-tag.
     ENDIF.
 
   ENDMETHOD.
 
   METHOD content.
+    DATA temp17 TYPE zabaputil_cl_util_pdf_struct=>ty_s_kid.
 
     IF mv_active = abap_false OR id < 1 OR id > lines( mt_element ).
       RETURN.
     ENDIF.
-    INSERT VALUE #( element = id
-                    kind    = cs_kid-content
-                    page    = page
-                    number  = mcid ) INTO TABLE mt_kid.
+    CLEAR temp17.
+    temp17-element = id.
+    temp17-kind = cs_kid-content.
+    temp17-page = page.
+    temp17-number = mcid.
+    INSERT temp17 INTO TABLE mt_kid.
 
   ENDMETHOD.
 
   METHOD annotation.
+    DATA temp18 TYPE zabaputil_cl_util_pdf_struct=>ty_s_kid.
 
     IF mv_active = abap_false OR id < 1 OR id > lines( mt_element ).
       RETURN.
     ENDIF.
-    INSERT VALUE #( element = id
-                    kind    = cs_kid-annotation
-                    page    = page
-                    number  = object
-                    key     = key ) INTO TABLE mt_kid.
+    CLEAR temp18.
+    temp18-element = id.
+    temp18-kind = cs_kid-annotation.
+    temp18-page = page.
+    temp18-number = object.
+    temp18-key = key.
+    INSERT temp18 INTO TABLE mt_kid.
 
   ENDMETHOD.
 
@@ -319,6 +354,17 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
     DATA lv_nums      TYPE string.
     DATA lv_extra     TYPE string.
     DATA lv_parent_id TYPE i.
+    FIELD-SYMBOLS <element> LIKE LINE OF mt_element.
+    FIELD-SYMBOLS <kid> LIKE LINE OF mt_kid.
+        FIELD-SYMBOLS <temp19> LIKE LINE OF mt_element.
+        DATA temp20 LIKE sy-tabix.
+        FIELD-SYMBOLS <page> LIKE LINE OF t_page.
+        FIELD-SYMBOLS <parent> TYPE string.
+        FIELD-SYMBOLS <temp21> LIKE LINE OF mt_element.
+        DATA temp22 LIKE sy-tabix.
+    DATA lv_tree TYPE i.
+    FIELD-SYMBOLS <temp23> LIKE LINE OF mt_element.
+    DATA temp24 LIKE sy-tabix.
 
     IF mv_active = abap_false.
       RETURN.
@@ -327,7 +373,7 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
     " every element is referenced before it is written: by its parent, by
     " the content of its children, by the parent tree
     result = writer->reserve( ).
-    LOOP AT mt_element ASSIGNING FIELD-SYMBOL(<element>).
+    LOOP AT mt_element ASSIGNING <element>.
       <element>-object = writer->reserve( ).
       CLEAR <element>-kids.
     ENDLOOP.
@@ -339,10 +385,16 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
     ENDDO.
     lv_next = lines( t_page ).
 
-    LOOP AT mt_kid ASSIGNING FIELD-SYMBOL(<kid>).
-      ASSIGN mt_element[ <kid>-element ] TO <element>.
+    LOOP AT mt_kid ASSIGNING <kid>.
+      READ TABLE mt_element INDEX <kid>-element ASSIGNING <element>.
       IF <kid>-kind = cs_kid-element.
-        <element>-kids = |{ <element>-kids } { mt_element[ <kid>-number ]-object } 0 R|.
+        temp20 = sy-tabix.
+        READ TABLE mt_element INDEX <kid>-number ASSIGNING <temp19>.
+        sy-tabix = temp20.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        <element>-kids = |{ <element>-kids } { <temp19>-object } 0 R|.
         CONTINUE.
       ENDIF.
 
@@ -350,7 +402,7 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
       IF <kid>-page <> lo_last.
         lv_index = 0.
         lv_page_id = 0.
-        LOOP AT t_page ASSIGNING FIELD-SYMBOL(<page>).
+        LOOP AT t_page ASSIGNING <page>.
           IF <page>-page = <kid>-page.
             lv_index = sy-tabix.
             lv_page_id = <page>-id.
@@ -366,7 +418,7 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
 
       IF <kid>-kind = cs_kid-content.
         <element>-kids = |{ <element>-kids } << /Type /MCR /Pg { lv_page_id } 0 R /MCID { <kid>-number } >>|.
-        ASSIGN lt_parent[ lv_index ] TO FIELD-SYMBOL(<parent>).
+        READ TABLE lt_parent INDEX lv_index ASSIGNING <parent>.
         <parent> = |{ <parent> } { <element>-object } 0 R|.
       ELSE.
         <element>-kids = |{ <element>-kids } << /Type /OBJR /Obj { <kid>-number } 0 R /Pg { lv_page_id } 0 R >>|.
@@ -392,7 +444,13 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
       " the Document belongs to the root
       lv_parent_id = result.
       IF lv_index > 1.
-        lv_parent_id = mt_element[ <element>-parent ]-object.
+        temp22 = sy-tabix.
+        READ TABLE mt_element INDEX <element>-parent ASSIGNING <temp21>.
+        sy-tabix = temp22.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_parent_id = <temp21>-object.
       ENDIF.
       writer->set_object( id  = <element>-object
                           val = |<< /Type /StructElem /S /{ <element>-tag } /P { lv_parent_id } 0 R | &&
@@ -402,10 +460,16 @@ CLASS zabaputil_cl_util_pdf_struct IMPLEMENTATION.
     LOOP AT lt_parent ASSIGNING <parent>.
       lv_nums = |{ lv_nums } { sy-tabix - 1 } [{ <parent> } ]|.
     ENDLOOP.
-    DATA(lv_tree) = writer->add_object( |<< /Nums [{ lv_nums }{ lv_annots } ] >>| ).
+    lv_tree = writer->add_object( |<< /Nums [{ lv_nums }{ lv_annots } ] >>| ).
 
+    temp24 = sy-tabix.
+    READ TABLE mt_element INDEX 1 ASSIGNING <temp23>.
+    sy-tabix = temp24.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     writer->set_object( id  = result
-                        val = |<< /Type /StructTreeRoot /K [ { mt_element[ 1 ]-object } 0 R ] | &&
+                        val = |<< /Type /StructTreeRoot /K [ { <temp23>-object } 0 R ] | &&
                               |/ParentTree { lv_tree } 0 R /ParentTreeNextKey { lv_next } >>| ).
 
   ENDMETHOD.

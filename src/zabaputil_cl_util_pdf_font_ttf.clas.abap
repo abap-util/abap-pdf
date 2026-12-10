@@ -81,7 +81,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf DEFINITION
     DATA mv_content       TYPE xstring.
     DATA mv_subset        TYPE abap_bool.
     " the characters written - not only measured - that the font has no glyph for
-    DATA mt_missing       TYPE HASHED TABLE OF i WITH UNIQUE KEY table_line.
+    TYPES temp1_1267f90197 TYPE HASHED TABLE OF i WITH UNIQUE KEY table_line.
+DATA mt_missing       TYPE temp1_1267f90197.
     " where the font starts in the file: 0, or its offset in a collection
     DATA mv_base          TYPE i.
     DATA mv_index         TYPE i.
@@ -90,7 +91,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf DEFINITION
     DATA mv_cff           TYPE abap_bool.
     DATA mv_resource      TYPE string.
     DATA mv_name          TYPE string.
-    DATA mt_table         TYPE HASHED TABLE OF ty_s_table WITH UNIQUE KEY tag.
+    TYPES temp2_1267f90197 TYPE HASHED TABLE OF ty_s_table WITH UNIQUE KEY tag.
+DATA mt_table         TYPE temp2_1267f90197.
     DATA mv_units_per_em  TYPE i.
     DATA mv_ascent        TYPE i.
     DATA mv_descent       TYPE i.
@@ -106,7 +108,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf DEFINITION
     DATA mv_cmap_format   TYPE i.
     " every character asked for so far, with its glyph and the glyph's
     " width in thousandths of the font size
-    DATA mt_glyph         TYPE HASHED TABLE OF ty_s_glyph WITH UNIQUE KEY codepoint.
+    TYPES temp3_1267f90197 TYPE HASHED TABLE OF ty_s_glyph WITH UNIQUE KEY codepoint.
+DATA mt_glyph         TYPE temp3_1267f90197.
 
     METHODS u8
       IMPORTING
@@ -261,7 +264,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
     " offsets and lengths: none of them reaches 2^31 in a file that fits
     " into memory, and a larger value would not fit into an integer
-    DATA(lv_high) = u16( off ).
+    DATA lv_high TYPE i.
+    lv_high = u16( off ).
     IF lv_high >= 32768.
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
@@ -273,7 +277,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
   METHOD table_offset.
 
-    ASSIGN mt_table[ tag = tag ] TO FIELD-SYMBOL(<table>).
+    FIELD-SYMBOLS <table> TYPE zabaputil_cl_util_pdf_font_ttf=>ty_s_table.
+    READ TABLE mt_table WITH KEY tag = tag ASSIGNING <table>.
     IF sy-subrc <> 0.
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
@@ -296,6 +301,7 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     DATA ls_table   TYPE ty_s_table.
     " the first four bytes in hex
     DATA lv_version TYPE string.
+    DATA lv_count TYPE i.
 
     IF xstrlen( mv_content ) < 12.
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
@@ -337,7 +343,7 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     ENDIF.
 
     " the table offsets are from the start of the file, in a collection too
-    DATA(lv_count) = u16( mv_base + 4 ).
+    lv_count = u16( mv_base + 4 ).
     lv_off = mv_base + 12.
     DO lv_count TIMES.
       IF lv_off + 16 > xstrlen( mv_content ).
@@ -356,6 +362,9 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
   METHOD read_metrics.
 
     DATA lv_off TYPE i.
+    FIELD-SYMBOLS <os2> TYPE zabaputil_cl_util_pdf_font_ttf=>ty_s_table.
+    FIELD-SYMBOLS <post> TYPE zabaputil_cl_util_pdf_font_ttf=>ty_s_table.
+      DATA temp1 TYPE xsdboolean.
 
     lv_off = table_offset( `head` ).
     mv_units_per_em = u16( lv_off + 18 ).
@@ -375,7 +384,7 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
     " the height of a capital letter: OS/2 has it from version 2 on
     mv_cap_height = mv_ascent.
-    ASSIGN mt_table[ tag = `OS/2` ] TO FIELD-SYMBOL(<os2>).
+    READ TABLE mt_table WITH KEY tag = `OS/2` ASSIGNING <os2>.
     IF sy-subrc = 0 AND <os2>-length >= 90.
       IF u16( <os2>-offset ) >= 2.
         mv_cap_height = scale( s16( <os2>-offset + 88 ) ).
@@ -383,10 +392,11 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     ENDIF.
 
     " italicAngle is a 16.16 fixed point number; its integer part will do
-    ASSIGN mt_table[ tag = `post` ] TO FIELD-SYMBOL(<post>).
+    READ TABLE mt_table WITH KEY tag = `post` ASSIGNING <post>.
     IF sy-subrc = 0 AND <post>-length >= 16.
       mv_italic_angle = s16( <post>-offset + 4 ).
-      mv_fixed_pitch = xsdbool( u32( <post>-offset + 12 ) <> 0 ).
+      temp1 = boolc( u32( <post>-offset + 12 ) <> 0 ).
+      mv_fixed_pitch = temp1.
     ENDIF.
 
   ENDMETHOD.
@@ -401,16 +411,21 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     DATA lv_byte     TYPE i.
     DATA lv_x        TYPE x LENGTH 1.
     DATA lv_hex      TYPE string.
+    FIELD-SYMBOLS <name> TYPE zabaputil_cl_util_pdf_font_ttf=>ty_s_table.
+    DATA lv_count TYPE i.
+    DATA lv_strings TYPE zabaputil_cl_util_pdf_font_ttf=>ty_s_table-offset.
+            DATA temp13 TYPE string.
+          DATA temp14 TYPE xstring.
 
     mv_name = `EmbeddedFont`.
 
-    ASSIGN mt_table[ tag = `name` ] TO FIELD-SYMBOL(<name>).
+    READ TABLE mt_table WITH KEY tag = `name` ASSIGNING <name>.
     IF sy-subrc <> 0.
       RETURN.
     ENDIF.
 
-    DATA(lv_count) = u16( <name>-offset + 2 ).
-    DATA(lv_strings) = <name>-offset + u16( <name>-offset + 4 ).
+    lv_count = u16( <name>-offset + 2 ).
+    lv_strings = <name>-offset + u16( <name>-offset + 4 ).
 
     " name id 6 is the PostScript name. Platform 3 (Windows) stores it in
     " UTF-16BE, platform 1 (Macintosh) in one byte per character; the name
@@ -435,11 +450,13 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
           IF ( lv_byte >= 48 AND lv_byte <= 57 ) OR ( lv_byte >= 65 AND lv_byte <= 90 )
               OR ( lv_byte >= 97 AND lv_byte <= 122 ) OR lv_byte = 45.
             lv_x = lv_byte.
-            lv_hex = lv_hex && CONV string( lv_x ).
+            temp13 = lv_x.
+            lv_hex = lv_hex && temp13.
           ENDIF.
         ENDDO.
         IF lv_hex IS NOT INITIAL.
-          mv_name = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( lv_hex ) ).
+          temp14 = lv_hex.
+          mv_name = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( temp14 ).
           RETURN.
         ENDIF.
       ENDIF.
@@ -458,8 +475,10 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     DATA lv_rank     TYPE i.
     DATA lv_best     TYPE i.
 
-    DATA(lv_cmap) = table_offset( `cmap` ).
-    DATA(lv_count) = u16( lv_cmap + 2 ).
+    DATA lv_cmap TYPE i.
+    DATA lv_count TYPE i.
+    lv_cmap = table_offset( `cmap` ).
+    lv_count = u16( lv_cmap + 2 ).
 
     " the Unicode subtables, the full repertoire (format 12) before the
     " Basic Multilingual Plane (format 4)
@@ -497,7 +516,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
   METHOD glyph.
 
-    DATA(ls_glyph) = glyph_info( val ).
+    DATA ls_glyph TYPE zabaputil_cl_util_pdf_font_ttf=>ty_s_glyph.
+    ls_glyph = glyph_info( val ).
     result = ls_glyph-glyph.
 
   ENDMETHOD.
@@ -510,7 +530,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
   METHOD glyph_info.
 
-    ASSIGN mt_glyph[ codepoint = val ] TO FIELD-SYMBOL(<glyph>).
+    FIELD-SYMBOLS <glyph> TYPE zabaputil_cl_util_pdf_font_ttf=>ty_s_glyph.
+    READ TABLE mt_glyph WITH KEY codepoint = val ASSIGNING <glyph>.
     IF sy-subrc = 0.
       result = <glyph>.
       RETURN.
@@ -549,6 +570,11 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     DATA lv_delta TYPE i.
     DATA lv_range TYPE i.
     DATA lv_pos   TYPE i.
+    DATA lv_seg_x2 TYPE i.
+    DATA lv_end_codes TYPE i.
+    DATA lv_start_codes TYPE i.
+    DATA lv_deltas TYPE i.
+    DATA lv_ranges TYPE i.
 
     IF val > 65535.
       RETURN.
@@ -557,11 +583,11 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     " four parallel arrays of segCount entries: endCode, (a pad), startCode,
     " idDelta, idRangeOffset. Binary search for the first segment that ends
     " at or after the character
-    DATA(lv_seg_x2) = u16( mv_cmap + 6 ).
-    DATA(lv_end_codes) = mv_cmap + 14.
-    DATA(lv_start_codes) = lv_end_codes + lv_seg_x2 + 2.
-    DATA(lv_deltas) = lv_start_codes + lv_seg_x2.
-    DATA(lv_ranges) = lv_deltas + lv_seg_x2.
+    lv_seg_x2 = u16( mv_cmap + 6 ).
+    lv_end_codes = mv_cmap + 14.
+    lv_start_codes = lv_end_codes + lv_seg_x2 + 2.
+    lv_deltas = lv_start_codes + lv_seg_x2.
+    lv_ranges = lv_deltas + lv_seg_x2.
 
     lv_low = 0.
     lv_high = lv_seg_x2 DIV 2 - 1.
@@ -604,7 +630,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
     " groups of twelve bytes: first character, last character, glyph of
     " the first one
-    DATA(lv_count) = u32( mv_cmap + 12 ).
+    DATA lv_count TYPE i.
+    lv_count = u32( mv_cmap + 12 ).
     IF lv_count = 0.
       RETURN.
     ENDIF.
@@ -638,7 +665,9 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     DATA lv_cp    TYPE i.
     DATA ls_glyph TYPE ty_s_glyph.
 
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO lv_cp.
+    DATA temp15 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    temp15 = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    LOOP AT temp15 INTO lv_cp.
       ls_glyph = glyph_info( lv_cp ).
       IF ls_glyph-glyph = 0.
         INSERT lv_cp INTO TABLE mt_missing.
@@ -656,7 +685,9 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     DATA lv_size  TYPE f.
     DATA ls_glyph TYPE ty_s_glyph.
 
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO lv_cp.
+    DATA temp16 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    temp16 = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    LOOP AT temp16 INTO lv_cp.
       ls_glyph = glyph_info( lv_cp ).
       lv_sum = lv_sum + ls_glyph-width.
     ENDLOOP.
@@ -688,13 +719,27 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
     DATA lv_widths TYPE string.
     DATA lv_flags  TYPE i VALUE 4.
-    DATA lt_sorted TYPE SORTED TABLE OF ty_s_glyph WITH NON-UNIQUE KEY glyph.
+    TYPES temp4 TYPE SORTED TABLE OF ty_s_glyph WITH NON-UNIQUE KEY glyph.
+DATA lt_sorted TYPE temp4.
+    DATA lv_last TYPE i.
+    FIELD-SYMBOLS <glyph> LIKE LINE OF lt_sorted.
+    DATA lv_name LIKE mv_name.
+      DATA lv_hash TYPE i.
+      DATA lv_tag TYPE string.
+    DATA lv_content TYPE xstring.
+    DATA lv_font_file TYPE string.
+    DATA lv_subtype TYPE string.
+    DATA lv_gid_map TYPE string.
+      DATA lv_file TYPE i.
+    DATA lv_descriptor TYPE i.
+    DATA lv_cid_font TYPE i.
+    DATA lv_to_unicode TYPE i.
 
     " the widths of the glyphs in use; two characters may share a glyph,
     " and a glyph is listed once
     lt_sorted = mt_glyph.
-    DATA(lv_last) = -1.
-    LOOP AT lt_sorted ASSIGNING FIELD-SYMBOL(<glyph>).
+    lv_last = -1.
+    LOOP AT lt_sorted ASSIGNING <glyph>.
       IF <glyph>-glyph = lv_last.
         CONTINUE.
       ENDIF.
@@ -712,10 +757,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     ENDIF.
 
     " a subset is named after its glyphs: six capitals and a plus sign
-    DATA(lv_name) = mv_name.
+    lv_name = mv_name.
     IF mv_subset = abap_true AND mv_cff = abap_false.
-      DATA lv_hash TYPE i.
-      DATA lv_tag TYPE string.
       LOOP AT lt_sorted ASSIGNING <glyph>.
         lv_hash = ( lv_hash * 31 + <glyph>-glyph ) MOD 308915776.
       ENDLOOP.
@@ -731,12 +774,9 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     " TrueType outlines: FontFile2 and a CIDFontType2 with CID = glyph.
     " PostScript outlines: the OpenType file as FontFile3 and a
     " CIDFontType0 - a CFF that is not CID-keyed takes the CIDs as glyphs
-    DATA(lv_content) = file( ).
-    DATA lv_font_file TYPE string.
-    DATA lv_subtype   TYPE string.
-    DATA lv_gid_map   TYPE string.
+    lv_content = file( ).
     IF mv_cff = abap_true.
-      DATA(lv_file) = writer->add_stream( dict    = `/Subtype /OpenType`
+      lv_file = writer->add_stream( dict    = `/Subtype /OpenType`
                                           content = lv_content ).
       lv_font_file = |/FontFile3 { lv_file } 0 R|.
       lv_subtype = `CIDFontType0`.
@@ -748,17 +788,17 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
       lv_gid_map = ` /CIDToGIDMap /Identity`.
     ENDIF.
 
-    DATA(lv_descriptor) = writer->add_object(
+    lv_descriptor = writer->add_object(
         |<< /Type /FontDescriptor /FontName /{ lv_name } /Flags { lv_flags } /FontBBox [{ mv_bbox }] | &&
         |/ItalicAngle { mv_italic_angle } /Ascent { mv_ascent } /Descent { mv_descent * -1 } | &&
         |/CapHeight { mv_cap_height } /StemV 80 { lv_font_file } >>| ).
 
-    DATA(lv_cid_font) = writer->add_object(
+    lv_cid_font = writer->add_object(
         |<< /Type /Font /Subtype /{ lv_subtype } /BaseFont /{ lv_name } | &&
         |/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> | &&
         |/FontDescriptor { lv_descriptor } 0 R /DW 1000 /W [{ lv_widths } ]{ lv_gid_map } >>| ).
 
-    DATA(lv_to_unicode) = writer->add_stream(
+    lv_to_unicode = writer->add_stream(
         zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( to_unicode( ) ) ).
 
     result = writer->add_object(
@@ -769,7 +809,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
   METHOD missing.
 
-    LOOP AT mt_missing INTO DATA(lv_cp).
+    DATA lv_cp LIKE LINE OF mt_missing.
+    LOOP AT mt_missing INTO lv_cp.
       INSERT lv_cp INTO TABLE result.
     ENDLOOP.
     SORT result BY table_line.
@@ -794,7 +835,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
     DATA lv_next TYPE i.
 
-    DATA(lv_loca) = table_offset( `loca` ).
+    DATA lv_loca TYPE i.
+    lv_loca = table_offset( `loca` ).
     " indexToLocFormat: 0 for offsets / 2 in 16 bits, 1 for 32 bits
     IF s16( table_offset( `head` ) + 50 ) = 0.
       offset = u16( lv_loca + glyph * 2 ) * 2.
@@ -838,7 +880,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
     " the high and the low 16 bits of every word, added up apart; a
     " table that does not end on a word counts as padded with zeros
-    DATA(lv_length) = xstrlen( val ).
+    DATA lv_length TYPE i.
+    lv_length = xstrlen( val ).
     WHILE lv_off < lv_length.
       lv_high = 0.
       lv_low = 0.
@@ -869,7 +912,9 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
   METHOD table_hex.
 
-    ASSIGN mt_table[ tag = tag ] TO FIELD-SYMBOL(<table>).
+    FIELD-SYMBOLS <table> TYPE zabaputil_cl_util_pdf_font_ttf=>ty_s_table.
+    DATA lv_bytes TYPE xstring.
+    READ TABLE mt_table WITH KEY tag = tag ASSIGNING <table>.
     IF sy-subrc <> 0.
       RETURN.
     ENDIF.
@@ -878,7 +923,7 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
         EXPORTING
           val = |PDF: the font file is damaged (table { tag } reaches behind its end)|.
     ENDIF.
-    DATA(lv_bytes) = mv_content+<table>-offset(<table>-length).
+    lv_bytes = mv_content+<table>-offset(<table>-length).
     result = lv_bytes.
 
   ENDMETHOD.
@@ -891,8 +936,10 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
         hex TYPE string,
       END OF ty_s_out.
 
-    DATA lt_used   TYPE HASHED TABLE OF i WITH UNIQUE KEY table_line.
-    DATA lt_queue  TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    TYPES temp5 TYPE HASHED TABLE OF i WITH UNIQUE KEY table_line.
+DATA lt_used   TYPE temp5.
+    TYPES temp6 TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+DATA lt_queue  TYPE temp6.
     DATA lv_glyph  TYPE i.
     DATA lv_offset TYPE i.
     DATA lv_length TYPE i.
@@ -902,7 +949,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     DATA lt_loca   TYPE string_table.
     DATA lv_pos    TYPE i.
     DATA lv_hex    TYPE string.
-    DATA lt_out    TYPE STANDARD TABLE OF ty_s_out WITH EMPTY KEY.
+    TYPES temp7 TYPE STANDARD TABLE OF ty_s_out WITH DEFAULT KEY.
+DATA lt_out    TYPE temp7.
     DATA ls_out    TYPE ty_s_out.
     DATA lv_bytes  TYPE xstring.
     DATA lt_file   TYPE string_table.
@@ -919,11 +967,20 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     CONSTANTS lc_xy_scale TYPE i VALUE 64.
     CONSTANTS lc_two      TYPE i VALUE 128.
 
-    DATA(lv_glyf) = table_offset( `glyf` ).
+    DATA lv_glyf TYPE i.
+    FIELD-SYMBOLS <glyph> LIKE LINE OF mt_glyph.
+      FIELD-SYMBOLS <temp17> LIKE LINE OF lt_queue.
+      DATA temp18 LIKE sy-tabix.
+      DATA temp19 LIKE sy-subrc.
+      DATA temp20 LIKE sy-subrc.
+    FIELD-SYMBOLS <table> LIKE LINE OF mt_table.
+    DATA lv_count TYPE i.
+      DATA temp21 LIKE LINE OF lt_file.
+    lv_glyf = table_offset( `glyf` ).
 
     " the missing glyph, the glyphs in use and the parts of the composite ones
     INSERT 0 INTO TABLE lt_queue.
-    LOOP AT mt_glyph ASSIGNING FIELD-SYMBOL(<glyph>).
+    LOOP AT mt_glyph ASSIGNING <glyph>.
       INSERT <glyph>-glyph INTO TABLE lt_queue.
     ENDLOOP.
     IF all = abap_true.
@@ -935,9 +992,17 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
       CLEAR lt_queue.
     ENDIF.
     WHILE lt_queue IS NOT INITIAL.
-      lv_glyph = lt_queue[ 1 ].
+      temp18 = sy-tabix.
+      READ TABLE lt_queue INDEX 1 ASSIGNING <temp17>.
+      sy-tabix = temp18.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_glyph = <temp17>.
       DELETE lt_queue INDEX 1.
-      IF lv_glyph >= mv_num_glyphs OR line_exists( lt_used[ table_line = lv_glyph ] ).
+      READ TABLE lt_used WITH KEY table_line = lv_glyph TRANSPORTING NO FIELDS.
+      temp19 = sy-subrc.
+      IF lv_glyph >= mv_num_glyphs OR temp19 = 0.
         CONTINUE.
       ENDIF.
       INSERT lv_glyph INTO TABLE lt_used.
@@ -979,7 +1044,9 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     lv_glyph = 0.
     WHILE lv_glyph < mv_num_glyphs.
       INSERT hex32( lv_pos ) INTO TABLE lt_loca.
-      IF line_exists( lt_used[ table_line = lv_glyph ] ).
+      READ TABLE lt_used WITH KEY table_line = lv_glyph TRANSPORTING NO FIELDS.
+      temp20 = sy-subrc.
+      IF temp20 = 0.
         glyph_range( EXPORTING glyph  = lv_glyph
                      IMPORTING offset = lv_offset
                                length = lv_length ).
@@ -1000,7 +1067,7 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     INSERT hex32( lv_pos ) INTO TABLE lt_loca.
 
     " the tables a viewer reads
-    LOOP AT mt_table ASSIGNING FIELD-SYMBOL(<table>).
+    LOOP AT mt_table ASSIGNING <table>.
       CLEAR ls_out.
       ls_out-tag = <table>-tag.
       CASE <table>-tag.
@@ -1029,7 +1096,7 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
     SORT lt_out BY tag.
 
     " the offset table: version, number of tables and the search values
-    DATA(lv_count) = lines( lt_out ).
+    lv_count = lines( lt_out ).
     WHILE lv_power * 2 <= lv_count.
       lv_power = lv_power * 2.
       lv_log = lv_log + 1.
@@ -1054,7 +1121,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
         lv_head = lv_pos.
       ENDIF.
       lv_hex = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( ls_out-tag ).
-      INSERT lv_hex && hex32( checksum( lv_bytes ) ) && hex32( lv_pos ) && hex32( lv_length ) INTO TABLE lt_file.
+      temp21 = lv_hex && hex32( checksum( lv_bytes ) ) && hex32( lv_pos ) && hex32( lv_length ).
+      INSERT temp21 INTO TABLE lt_file.
       WHILE lv_length MOD 4 <> 0.
         lv_length = lv_length + 1.
       ENDWHILE.
@@ -1085,17 +1153,23 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
 
   METHOD to_unicode.
 
-    DATA lt_sorted TYPE SORTED TABLE OF ty_s_glyph WITH NON-UNIQUE KEY glyph.
+    TYPES temp8 TYPE SORTED TABLE OF ty_s_glyph WITH NON-UNIQUE KEY glyph.
+DATA lt_sorted TYPE temp8.
     DATA lt_line   TYPE string_table.
     DATA lv_cp     TYPE i.
     DATA lv_text   TYPE string.
     DATA lv_from   TYPE i.
     DATA lv_to     TYPE i.
     DATA lv_index  TYPE i.
+    DATA lv_last TYPE i.
+    FIELD-SYMBOLS <glyph> LIKE LINE OF lt_sorted.
+      DATA temp22 LIKE LINE OF lt_line.
+        FIELD-SYMBOLS <temp23> LIKE LINE OF lt_line.
+        DATA temp24 LIKE sy-tabix.
 
     lt_sorted = mt_glyph.
-    DATA(lv_last) = -1.
-    LOOP AT lt_sorted ASSIGNING FIELD-SYMBOL(<glyph>).
+    lv_last = -1.
+    LOOP AT lt_sorted ASSIGNING <glyph>.
       IF <glyph>-glyph = lv_last OR <glyph>-glyph = 0.
         CONTINUE.
       ENDIF.
@@ -1116,7 +1190,8 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
         lv_text = zabaputil_cl_util_pdf_writer=>hex_word( 55296 + lv_cp DIV 1024 ) &&
                   zabaputil_cl_util_pdf_writer=>hex_word( 56320 + lv_cp MOD 1024 ).
       ENDIF.
-      INSERT |<{ zabaputil_cl_util_pdf_writer=>hex_word( <glyph>-glyph ) }> <{ lv_text }>| INTO TABLE lt_line.
+      temp22 = |<{ zabaputil_cl_util_pdf_writer=>hex_word( <glyph>-glyph ) }> <{ lv_text }>|.
+      INSERT temp22 INTO TABLE lt_line.
     ENDLOOP.
 
     result = |/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n| &&
@@ -1134,7 +1209,13 @@ CLASS zabaputil_cl_util_pdf_font_ttf IMPLEMENTATION.
       result = result && |{ lv_to - lv_from + 1 } beginbfchar\n|.
       lv_index = lv_from.
       WHILE lv_index <= lv_to.
-        result = result && lt_line[ lv_index ] && |\n|.
+        temp24 = sy-tabix.
+        READ TABLE lt_line INDEX lv_index ASSIGNING <temp23>.
+        sy-tabix = temp24.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        result = result && <temp23> && |\n|.
         lv_index = lv_index + 1.
       ENDWHILE.
       result = result && |endbfchar\n|.

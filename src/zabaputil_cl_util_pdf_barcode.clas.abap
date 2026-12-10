@@ -131,7 +131,7 @@ CLASS zabaputil_cl_util_pdf_barcode DEFINITION
   PROTECTED SECTION.
   PRIVATE SECTION.
 
-    TYPES ty_t_int TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    TYPES ty_t_int TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
 
     " a matrix of modules: value and whether it is a function module
     TYPES:
@@ -294,7 +294,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
   METHOD code128.
 
-    DATA lt_value TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    TYPES temp1 TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+DATA lt_value TYPE temp1.
     DATA lv_set   TYPE c LENGTH 1.
     DATA lv_index TYPE i.
     DATA lv_run   TYPE i.
@@ -302,8 +303,23 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_sum   TYPE i.
     DATA lv_first TYPE i.
 
-    DATA(lt_symbol) = symbols( val ).
-    DATA(lv_count) = lines( lt_symbol ).
+    DATA lt_symbol TYPE string_table.
+    DATA lv_count TYPE i.
+    FIELD-SYMBOLS <temp7> LIKE LINE OF lt_symbol.
+    DATA temp8 LIKE sy-tabix.
+      DATA lv_symbol LIKE LINE OF lt_symbol.
+      FIELD-SYMBOLS <temp1> LIKE LINE OF lt_symbol.
+      DATA temp2 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp9> LIKE LINE OF lt_symbol.
+          DATA temp10 LIKE sy-tabix.
+      DATA lv_pattern TYPE string.
+      DATA lv_bar LIKE abap_true.
+        DATA lv_offset TYPE i.
+        DATA temp11 TYPE i.
+        DATA lv_width LIKE temp11.
+        DATA temp3 TYPE xsdboolean.
+    lt_symbol = symbols( val ).
+    lv_count = lines( lt_symbol ).
     IF lv_count = 0.
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
@@ -313,7 +329,13 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     " the start: C when the text begins with four digits - behind an FNC1,
     " where GS1 data begins - or is two digits alone
     lv_first = 1.
-    IF lt_symbol[ 1 ] = c_fnc1.
+    temp8 = sy-tabix.
+    READ TABLE lt_symbol INDEX 1 ASSIGNING <temp7>.
+    sy-tabix = temp8.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    IF <temp7> = c_fnc1.
       lv_first = 2.
     ENDIF.
     lv_run = digits( symbols = lt_symbol
@@ -328,7 +350,13 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
     lv_index = 1.
     WHILE lv_index <= lv_count.
-      DATA(lv_symbol) = lt_symbol[ lv_index ].
+      temp2 = sy-tabix.
+      READ TABLE lt_symbol INDEX lv_index ASSIGNING <temp1>.
+      sy-tabix = temp2.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_symbol = <temp1>.
 
       IF lv_symbol = c_fnc1.
         INSERT cs_code-fnc1 INTO TABLE lt_value.
@@ -341,7 +369,13 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
       IF lv_set = `C`.
         IF lv_run >= 2.
-          lv_value = lv_symbol && lt_symbol[ lv_index + 1 ].
+          temp10 = sy-tabix.
+          READ TABLE lt_symbol INDEX lv_index + 1 ASSIGNING <temp9>.
+          sy-tabix = temp10.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_value = lv_symbol && <temp9>.
           INSERT lv_value INTO TABLE lt_value.
           lv_index = lv_index + 2.
           CONTINUE.
@@ -384,11 +418,12 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     INSERT cs_code-stop INTO TABLE lt_value.
 
     LOOP AT lt_value INTO lv_value.
-      DATA(lv_pattern) = pattern( lv_value ).
-      DATA(lv_bar) = abap_true.
+      lv_pattern = pattern( lv_value ).
+      lv_bar = abap_true.
       DO strlen( lv_pattern ) TIMES.
-        DATA(lv_offset) = sy-index - 1.
-        DATA(lv_width) = CONV i( lv_pattern+lv_offset(1) ).
+        lv_offset = sy-index - 1.
+        temp11 = lv_pattern+lv_offset(1).
+        lv_width = temp11.
         DO lv_width TIMES.
           IF lv_bar = abap_true.
             result = result && `1`.
@@ -396,7 +431,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
             result = result && `0`.
           ENDIF.
         ENDDO.
-        lv_bar = xsdbool( lv_bar = abap_false ).
+        temp3 = boolc( lv_bar = abap_false ).
+        lv_bar = temp3.
       ENDDO.
     ENDLOOP.
 
@@ -408,7 +444,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_start  TYPE i.
     DATA lv_offset TYPE i.
 
-    DATA(lv_count) = strlen( modules ).
+    DATA lv_count TYPE i.
+    lv_count = strlen( modules ).
     IF lv_count = 0.
       RETURN.
     ENDIF.
@@ -438,6 +475,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
   METHOD symbols.
 
     DATA lv_text TYPE string.
+      DATA lv_char TYPE string.
 
     lv_text = val.
     IF strlen( lv_text ) > 0 AND lv_text(1) = `(`.
@@ -448,7 +486,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     " a blank is a character of its own: substring( ) keeps it, a field
     " of type c would lose it
     DO strlen( lv_text ) TIMES.
-      DATA(lv_char) = substring( val = lv_text
+      lv_char = substring( val = lv_text
                                  off = sy-index - 1
                                  len = 1 ).
       IF find( val = c_ascii
@@ -514,13 +552,20 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     " the element string as the utilities of GS1 write it: a group separator
     " behind every value of a variable length that is followed by another -
     " where GS1-128 has FNC1. An identifier GS1 does not know raises there
-    DATA(lv_separator) = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( `1D` ) ).
-    DATA(lv_data) = zabaputil_cl_util_pdf_context=>barcode_gs1_build( t_gs1       = gs1_pairs( val )
+    DATA temp12 TYPE xstring.
+    DATA lv_separator TYPE string.
+    DATA lv_data TYPE string.
+    TYPES temp2 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_field TYPE temp2.
+    DATA lv_field LIKE LINE OF lt_field.
+    temp12 = `1D`.
+    lv_separator = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( temp12 ).
+    lv_data = zabaputil_cl_util_pdf_context=>barcode_gs1_build( t_gs1       = gs1_pairs( val )
                                                                   check_digit = abap_true ).
 
     INSERT c_fnc1 INTO TABLE result.
-    SPLIT lv_data AT lv_separator INTO TABLE DATA(lt_field).
-    LOOP AT lt_field INTO DATA(lv_field).
+    SPLIT lv_data AT lv_separator INTO TABLE lt_field.
+    LOOP AT lt_field INTO lv_field.
       IF sy-tabix > 1.
         INSERT c_fnc1 INTO TABLE result.
       ENDIF.
@@ -532,10 +577,19 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
   METHOD digits.
 
     DATA lv_index TYPE i.
+      DATA lv_symbol LIKE LINE OF symbols.
+      FIELD-SYMBOLS <temp3> LIKE LINE OF symbols.
+      DATA temp4 LIKE sy-tabix.
 
     lv_index = from.
     WHILE lv_index <= lines( symbols ).
-      DATA(lv_symbol) = symbols[ lv_index ].
+      temp4 = sy-tabix.
+      READ TABLE symbols INDEX lv_index ASSIGNING <temp3>.
+      sy-tabix = temp4.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_symbol = <temp3>.
       IF strlen( lv_symbol ) <> 1 OR lv_symbol CN `0123456789`.
         EXIT.
       ENDIF.
@@ -577,16 +631,39 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_sum   TYPE i.
     DATA lv_digit TYPE i.
 
-    DATA(lt_l) = VALUE string_table( ).
-    DATA(lt_g) = VALUE string_table( ).
-    DATA(lt_r) = VALUE string_table( ).
-    DATA(lt_parity) = VALUE string_table( ).
+    DATA temp13 TYPE string_table.
+    DATA lt_l LIKE temp13.
+    DATA temp14 TYPE string_table.
+    DATA lt_g LIKE temp14.
+    DATA temp15 TYPE string_table.
+    DATA lt_r LIKE temp15.
+    DATA temp16 TYPE string_table.
+    DATA lt_parity LIKE temp16.
+    DATA lv_text TYPE string.
+    DATA lv_check TYPE i.
+    DATA lv_parity LIKE LINE OF lt_parity.
+    FIELD-SYMBOLS <temp5> LIKE LINE OF lt_parity.
+    DATA temp6 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp17> LIKE LINE OF lt_l.
+        DATA temp18 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp19> LIKE LINE OF lt_g.
+        DATA temp20 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp21> LIKE LINE OF lt_r.
+      DATA temp22 LIKE sy-tabix.
+    CLEAR temp13.
+    lt_l = temp13.
+    CLEAR temp14.
+    lt_g = temp14.
+    CLEAR temp15.
+    lt_r = temp15.
+    CLEAR temp16.
+    lt_parity = temp16.
     SPLIT `0001101 0011001 0010011 0111101 0100011 0110001 0101111 0111011 0110111 0001011` AT ` ` INTO TABLE lt_l.
     SPLIT `0100111 0110011 0011011 0100001 0011101 0111001 0000101 0010001 0001001 0010111` AT ` ` INTO TABLE lt_g.
     SPLIT `1110010 1100110 1101100 1000010 1011100 1001110 1010000 1000100 1001000 1110100` AT ` ` INTO TABLE lt_r.
     SPLIT `AAAAAA AABABB AABBAB AABBBA ABAABB ABBAAB ABBBAA ABABAB ABABBA ABBABA` AT ` ` INTO TABLE lt_parity.
 
-    DATA(lv_text) = condense( val ).
+    lv_text = condense( val ).
     IF lv_text CN `0123456789` OR ( strlen( lv_text ) <> 12 AND strlen( lv_text ) <> 13 ).
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
@@ -604,7 +681,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
         lv_sum = lv_sum + lv_digit.
       ENDIF.
     ENDDO.
-    DATA(lv_check) = ( 10 - lv_sum MOD 10 ) MOD 10.
+    lv_check = ( 10 - lv_sum MOD 10 ) MOD 10.
     IF strlen( lv_text ) = 13.
       IF substring( val = lv_text
                     off = 12
@@ -619,7 +696,13 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
     " the first digit is in the parity of the next six
     lv_digit = lv_text(1).
-    DATA(lv_parity) = lt_parity[ lv_digit + 1 ].
+    temp6 = sy-tabix.
+    READ TABLE lt_parity INDEX lv_digit + 1 ASSIGNING <temp5>.
+    sy-tabix = temp6.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    lv_parity = <temp5>.
     result = `101`.
     DO 6 TIMES.
       lv_digit = substring( val = lv_text
@@ -628,9 +711,21 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
       IF substring( val = lv_parity
                     off = sy-index - 1
                     len = 1 ) = `A`.
-        result = result && lt_l[ lv_digit + 1 ].
+        temp18 = sy-tabix.
+        READ TABLE lt_l INDEX lv_digit + 1 ASSIGNING <temp17>.
+        sy-tabix = temp18.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        result = result && <temp17>.
       ELSE.
-        result = result && lt_g[ lv_digit + 1 ].
+        temp20 = sy-tabix.
+        READ TABLE lt_g INDEX lv_digit + 1 ASSIGNING <temp19>.
+        sy-tabix = temp20.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        result = result && <temp19>.
       ENDIF.
     ENDDO.
     result = result && `01010`.
@@ -638,7 +733,13 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
       lv_digit = substring( val = lv_text
                             off = 6 + sy-index
                             len = 1 ).
-      result = result && lt_r[ lv_digit + 1 ].
+      temp22 = sy-tabix.
+      READ TABLE lt_r INDEX lv_digit + 1 ASSIGNING <temp21>.
+      sy-tabix = temp22.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      result = result && <temp21>.
     ENDDO.
     result = result && `101`.
 
@@ -655,14 +756,77 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lt_byte    TYPE ty_t_int.
     DATA lv_x1      TYPE x LENGTH 1.
     DATA lv_i       TYPE i.
-    DATA lt_block   TYPE STANDARD TABLE OF ty_t_int WITH EMPTY KEY.
-    DATA lt_ecc     TYPE STANDARD TABLE OF ty_t_int WITH EMPTY KEY.
+    TYPES temp3 TYPE STANDARD TABLE OF ty_t_int WITH DEFAULT KEY.
+DATA lt_block   TYPE temp3.
+    TYPES temp4 TYPE STANDARD TABLE OF ty_t_int WITH DEFAULT KEY.
+DATA lt_ecc     TYPE temp4.
     DATA lt_final   TYPE ty_t_int.
     DATA ls_matrix  TYPE ty_s_matrix.
     DATA ls_best    TYPE ty_s_matrix.
     DATA lv_best    TYPE i.
 
-    DATA(lv_ecc) = to_upper( condense( ecc ) ).
+    DATA lv_ecc TYPE string.
+    DATA temp23 TYPE string.
+    DATA lv_bytes TYPE xstring.
+    DATA lv_length TYPE i.
+      DATA lv_count LIKE LINE OF lt_count.
+        FIELD-SYMBOLS <temp24> LIKE LINE OF lt_data.
+        DATA temp25 LIKE sy-tabix.
+      DATA temp26 TYPE i.
+      DATA lv_count_bits LIKE temp26.
+    DATA lv_count_value LIKE lv_length.
+    DATA lv_count_text TYPE string.
+      DATA temp27 TYPE i.
+      DATA lv_byte LIKE temp27.
+      DATA lv_byte_text TYPE string.
+      DATA lv_value TYPE i.
+        DATA temp28 TYPE i.
+    DATA lv_pad TYPE i.
+    DATA lv_offset TYPE i.
+      DATA lv_group LIKE sy-tabix.
+        DATA lt_one TYPE ty_t_int.
+        FIELD-SYMBOLS <temp29> LIKE LINE OF lt_data.
+        DATA temp30 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp31> LIKE LINE OF lt_byte.
+          DATA temp32 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp33> LIKE LINE OF lt_data.
+        DATA temp34 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp35> LIKE LINE OF lt_total.
+        DATA temp36 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp7> LIKE LINE OF lt_data.
+        DATA temp8 LIKE sy-tabix.
+    DATA lv_most TYPE i.
+          FIELD-SYMBOLS <temp37> LIKE LINE OF lt_one.
+          DATA temp38 LIKE sy-tabix.
+    DATA lv_ecc_count TYPE i.
+    FIELD-SYMBOLS <temp9> LIKE LINE OF lt_ecc.
+    DATA temp10 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp39> LIKE LINE OF lt_one.
+        DATA temp40 LIKE sy-tabix.
+    DATA lv_bit_count TYPE i.
+    DATA lv_bit_index TYPE i.
+    DATA lv_right TYPE zabaputil_cl_util_pdf_barcode=>ty_s_matrix-size.
+      DATA lv_vert TYPE i.
+          DATA lv_x TYPE zabaputil_cl_util_pdf_barcode=>ty_s_matrix-size.
+          DATA temp41 TYPE i.
+          DATA lv_y LIKE temp41.
+          FIELD-SYMBOLS <temp42> LIKE LINE OF ls_matrix-t_fixed.
+          DATA temp43 LIKE sy-tabix.
+            FIELD-SYMBOLS <temp44> LIKE LINE OF lt_final.
+            DATA temp45 LIKE sy-tabix.
+            DATA lv_dark TYPE abap_bool.
+            DATA temp5 TYPE xsdboolean.
+    DATA lv_mask TYPE i.
+        DATA ls_try LIKE ls_matrix.
+            DATA lv_index TYPE i.
+            FIELD-SYMBOLS <temp46> LIKE LINE OF ls_try-t_fixed.
+            DATA temp47 LIKE sy-tabix.
+              FIELD-SYMBOLS <temp48> LIKE LINE OF ls_try-t_module.
+              DATA temp49 LIKE sy-tabix.
+              FIELD-SYMBOLS <temp11> LIKE LINE OF ls_try-t_module.
+              DATA temp12 LIKE sy-tabix.
+        DATA lv_penalty TYPE i.
+    lv_ecc = to_upper( condense( ecc ) ).
     IF lv_ecc <> `L` AND lv_ecc <> `M` AND lv_ecc <> `Q` AND lv_ecc <> `H`.
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
@@ -670,8 +834,9 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     ENDIF.
 
     " the text as bytes of UTF-8
-    DATA(lv_bytes) = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( CONV string( val ) ).
-    DATA(lv_length) = xstrlen( lv_bytes ).
+    temp23 = val.
+    lv_bytes = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( temp23 ).
+    lv_length = xstrlen( lv_bytes ).
 
     " the smallest version the byte mode fits into
     lv_version = 1.
@@ -687,10 +852,21 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
                            t_total = lt_total
                            t_data  = lt_data ).
       lv_capacity = 0.
-      LOOP AT lt_count INTO DATA(lv_count).
-        lv_capacity = lv_capacity + lv_count * lt_data[ sy-tabix ].
+      LOOP AT lt_count INTO lv_count.
+        temp25 = sy-tabix.
+        READ TABLE lt_data INDEX sy-tabix ASSIGNING <temp24>.
+        sy-tabix = temp25.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_capacity = lv_capacity + lv_count * <temp24>.
       ENDLOOP.
-      DATA(lv_count_bits) = COND i( WHEN lv_version <= 9 THEN 8 ELSE 16 ).
+      IF lv_version <= 9.
+        temp26 = 8.
+      ELSE.
+        temp26 = 16.
+      ENDIF.
+      lv_count_bits = temp26.
       IF 4 + lv_count_bits + lv_length * 8 <= lv_capacity * 8.
         EXIT.
       ENDIF.
@@ -699,8 +875,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
     " mode byte, the count, the bytes, at most four bits of terminator
     lv_bits = `0100`.
-    DATA(lv_count_value) = lv_length.
-    DATA lv_count_text TYPE string.
+    lv_count_value = lv_length.
     DO lv_count_bits TIMES.
       lv_count_text = |{ lv_count_value MOD 2 }{ lv_count_text }|.
       lv_count_value = lv_count_value DIV 2.
@@ -709,8 +884,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     lv_i = 0.
     WHILE lv_i < lv_length.
       lv_x1 = lv_bytes+lv_i(1).
-      DATA(lv_byte) = CONV i( lv_x1 ).
-      DATA lv_byte_text TYPE string.
+      temp27 = lv_x1.
+      lv_byte = temp27.
       CLEAR lv_byte_text.
       DO 8 TIMES.
         lv_byte_text = |{ lv_byte MOD 2 }{ lv_byte_text }|.
@@ -729,42 +904,74 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     ENDWHILE.
     lv_i = 0.
     WHILE lv_i < strlen( lv_bits ).
-      DATA(lv_value) = 0.
+      lv_value = 0.
       DO 8 TIMES.
-        lv_value = lv_value * 2 + COND i( WHEN substring( val = lv_bits
-                                                          off = lv_i + sy-index - 1
-                                                          len = 1 ) = `1` THEN 1 ELSE 0 ).
+        IF substring( val = lv_bits off = lv_i + sy-index - 1 len = 1 ) = `1`.
+          temp28 = 1.
+        ELSE.
+          temp28 = 0.
+        ENDIF.
+        lv_value = lv_value * 2 + temp28.
       ENDDO.
       INSERT lv_value INTO TABLE lt_byte.
       lv_i = lv_i + 8.
     ENDWHILE.
     " the rest of the room: EC and 11 by turns, EC first
-    DATA(lv_pad) = 236.
+    lv_pad = 236.
     WHILE lines( lt_byte ) < lv_capacity.
       INSERT lv_pad INTO TABLE lt_byte.
       lv_pad = 253 - lv_pad.
     ENDWHILE.
     " the bytes in blocks, each with its error correction
-    DATA(lv_offset) = 0.
+    lv_offset = 0.
     LOOP AT lt_count INTO lv_count.
-      DATA(lv_group) = sy-tabix.
+      lv_group = sy-tabix.
       DO lv_count TIMES.
-        DATA lt_one TYPE ty_t_int.
         CLEAR lt_one.
-        DO lt_data[ lv_group ] TIMES.
-          INSERT lt_byte[ lv_offset + sy-index ] INTO TABLE lt_one.
+        temp30 = sy-tabix.
+        READ TABLE lt_data INDEX lv_group ASSIGNING <temp29>.
+        sy-tabix = temp30.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        DO <temp29> TIMES.
+          temp32 = sy-tabix.
+          READ TABLE lt_byte INDEX lv_offset + sy-index ASSIGNING <temp31>.
+          sy-tabix = temp32.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          INSERT <temp31> INTO TABLE lt_one.
         ENDDO.
-        lv_offset = lv_offset + lt_data[ lv_group ].
+        temp34 = sy-tabix.
+        READ TABLE lt_data INDEX lv_group ASSIGNING <temp33>.
+        sy-tabix = temp34.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_offset = lv_offset + <temp33>.
         INSERT lt_one INTO TABLE lt_block.
+        temp36 = sy-tabix.
+        READ TABLE lt_total INDEX lv_group ASSIGNING <temp35>.
+        sy-tabix = temp36.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        temp8 = sy-tabix.
+        READ TABLE lt_data INDEX lv_group ASSIGNING <temp7>.
+        sy-tabix = temp8.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
         INSERT reed_solomon( data  = lt_one
-                             count = lt_total[ lv_group ] - lt_data[ lv_group ]
+                             count = <temp35> - <temp7>
                              poly  = 285
                              first = 0 ) INTO TABLE lt_ecc.
       ENDDO.
     ENDLOOP.
 
     " interleaved: the first byte of every block, then the second, ...
-    DATA(lv_most) = 0.
+    lv_most = 0.
     LOOP AT lt_block INTO lt_one.
       lv_most = nmax( val1 = lv_most
                       val2 = lines( lt_one ) ).
@@ -773,16 +980,34 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     WHILE lv_i <= lv_most.
       LOOP AT lt_block INTO lt_one.
         IF lv_i <= lines( lt_one ).
-          INSERT lt_one[ lv_i ] INTO TABLE lt_final.
+          temp38 = sy-tabix.
+          READ TABLE lt_one INDEX lv_i ASSIGNING <temp37>.
+          sy-tabix = temp38.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          INSERT <temp37> INTO TABLE lt_final.
         ENDIF.
       ENDLOOP.
       lv_i = lv_i + 1.
     ENDWHILE.
     lv_i = 1.
-    DATA(lv_ecc_count) = lines( lt_ecc[ 1 ] ).
+    temp10 = sy-tabix.
+    READ TABLE lt_ecc INDEX 1 ASSIGNING <temp9>.
+    sy-tabix = temp10.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    lv_ecc_count = lines( <temp9> ).
     WHILE lv_i <= lv_ecc_count.
       LOOP AT lt_ecc INTO lt_one.
-        INSERT lt_one[ lv_i ] INTO TABLE lt_final.
+        temp40 = sy-tabix.
+        READ TABLE lt_one INDEX lv_i ASSIGNING <temp39>.
+        sy-tabix = temp40.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        INSERT <temp39> INTO TABLE lt_final.
       ENDLOOP.
       lv_i = lv_i + 1.
     ENDWHILE.
@@ -797,22 +1022,39 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     qr_function( EXPORTING version = lv_version
                  CHANGING  matrix  = ls_matrix ).
 
-    DATA(lv_bit_count) = lines( lt_final ) * 8.
-    DATA(lv_bit_index) = 0.
-    DATA(lv_right) = ls_matrix-size - 1.
+    lv_bit_count = lines( lt_final ) * 8.
+    lv_bit_index = 0.
+    lv_right = ls_matrix-size - 1.
     WHILE lv_right >= 1.
       IF lv_right = 6.
         lv_right = 5.
       ENDIF.
-      DATA(lv_vert) = 0.
+      lv_vert = 0.
       WHILE lv_vert < ls_matrix-size.
         DO 2 TIMES.
-          DATA(lv_x) = lv_right - sy-index + 1.
-          DATA(lv_y) = COND i( WHEN ( lv_right + 1 ) MOD 4 < 2 THEN ls_matrix-size - 1 - lv_vert ELSE lv_vert ).
-          IF ls_matrix-t_fixed[ lv_y * ls_matrix-size + lv_x + 1 ] = 0 AND lv_bit_index < lv_bit_count.
-            lv_value = lt_final[ lv_bit_index DIV 8 + 1 ].
-            DATA(lv_dark) = xsdbool( ( lv_value DIV ipow( base = 2
-                                                          exp  = 7 - lv_bit_index MOD 8 ) ) MOD 2 = 1 ).
+          lv_x = lv_right - sy-index + 1.
+          IF ( lv_right + 1 ) MOD 4 < 2.
+            temp41 = ls_matrix-size - 1 - lv_vert.
+          ELSE.
+            temp41 = lv_vert.
+          ENDIF.
+          lv_y = temp41.
+          temp43 = sy-tabix.
+          READ TABLE ls_matrix-t_fixed INDEX lv_y * ls_matrix-size + lv_x + 1 ASSIGNING <temp42>.
+          sy-tabix = temp43.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          IF <temp42> = 0 AND lv_bit_index < lv_bit_count.
+            temp45 = sy-tabix.
+            READ TABLE lt_final INDEX lv_bit_index DIV 8 + 1 ASSIGNING <temp44>.
+            sy-tabix = temp45.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            lv_value = <temp44>.
+            temp5 = boolc( ( lv_value DIV ipow( base = 2 exp = 7 - lv_bit_index MOD 8 ) ) MOD 2 = 1 ).
+            lv_dark = temp5.
             set( EXPORTING x      = lv_x
                            y      = lv_y
                            val    = lv_dark
@@ -828,19 +1070,37 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
     " the mask asked for, or the one with the least penalty
     lv_best = -1.
-    DATA(lv_mask) = 0.
+    lv_mask = 0.
     WHILE lv_mask < 8.
       IF mask < 0 OR mask = lv_mask.
-        DATA(ls_try) = ls_matrix.
+        ls_try = ls_matrix.
         lv_y = 0.
         WHILE lv_y < ls_try-size.
           lv_x = 0.
           WHILE lv_x < ls_try-size.
-            DATA(lv_index) = lv_y * ls_try-size + lv_x + 1.
-            IF ls_try-t_fixed[ lv_index ] = 0 AND qr_masked( x    = lv_x
+            lv_index = lv_y * ls_try-size + lv_x + 1.
+            temp47 = sy-tabix.
+            READ TABLE ls_try-t_fixed INDEX lv_index ASSIGNING <temp46>.
+            sy-tabix = temp47.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            IF <temp46> = 0 AND qr_masked( x    = lv_x
                                                              y    = lv_y
                                                              mask = lv_mask ) = abap_true.
-              ls_try-t_module[ lv_index ] = 1 - ls_try-t_module[ lv_index ].
+              temp49 = sy-tabix.
+              READ TABLE ls_try-t_module INDEX lv_index ASSIGNING <temp48>.
+              sy-tabix = temp49.
+              IF sy-subrc <> 0.
+                ASSERT 1 = 0.
+              ENDIF.
+              temp12 = sy-tabix.
+              READ TABLE ls_try-t_module INDEX lv_index ASSIGNING <temp11>.
+              sy-tabix = temp12.
+              IF sy-subrc <> 0.
+                ASSERT 1 = 0.
+              ENDIF.
+              <temp48> = 1 - <temp11>.
             ENDIF.
             lv_x = lv_x + 1.
           ENDWHILE.
@@ -849,7 +1109,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
         qr_format( EXPORTING ecc    = lv_ecc
                              mask   = lv_mask
                    CHANGING  matrix = ls_try ).
-        DATA(lv_penalty) = qr_penalty( ls_try ).
+        lv_penalty = qr_penalty( ls_try ).
         IF lv_best < 0 OR lv_penalty < lv_best.
           lv_best = lv_penalty.
           ls_best = ls_try.
@@ -873,7 +1133,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
         blocks  TYPE i,
       END OF ty_s_size.
 
-    DATA lt_size     TYPE STANDARD TABLE OF ty_s_size WITH EMPTY KEY.
+    TYPES temp5 TYPE STANDARD TABLE OF ty_s_size WITH DEFAULT KEY.
+DATA lt_size     TYPE temp5.
     DATA ls_size     TYPE ty_s_size.
     DATA lt_word     TYPE ty_t_int.
     DATA lv_pos      TYPE i.
@@ -883,40 +1144,213 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
     " square symbols: size, data and error correction codewords, data
     " regions along a side, interleaved blocks
-    lt_size = VALUE #( ( size = 10 data = 3 ecc = 5 regions = 1 blocks = 1 )
-                       ( size = 12 data = 5 ecc = 7 regions = 1 blocks = 1 )
-                       ( size = 14 data = 8 ecc = 10 regions = 1 blocks = 1 )
-                       ( size = 16 data = 12 ecc = 12 regions = 1 blocks = 1 )
-                       ( size = 18 data = 18 ecc = 14 regions = 1 blocks = 1 )
-                       ( size = 20 data = 22 ecc = 18 regions = 1 blocks = 1 )
-                       ( size = 22 data = 30 ecc = 20 regions = 1 blocks = 1 )
-                       ( size = 24 data = 36 ecc = 24 regions = 1 blocks = 1 )
-                       ( size = 26 data = 44 ecc = 28 regions = 1 blocks = 1 )
-                       ( size = 32 data = 62 ecc = 36 regions = 2 blocks = 1 )
-                       ( size = 36 data = 86 ecc = 42 regions = 2 blocks = 1 )
-                       ( size = 40 data = 114 ecc = 48 regions = 2 blocks = 1 )
-                       ( size = 44 data = 144 ecc = 56 regions = 2 blocks = 1 )
-                       ( size = 48 data = 174 ecc = 68 regions = 2 blocks = 1 )
-                       ( size = 52 data = 204 ecc = 84 regions = 2 blocks = 2 )
-                       ( size = 64 data = 280 ecc = 112 regions = 4 blocks = 2 )
-                       ( size = 72 data = 368 ecc = 144 regions = 4 blocks = 4 )
-                       ( size = 80 data = 456 ecc = 192 regions = 4 blocks = 4 )
-                       ( size = 88 data = 576 ecc = 224 regions = 4 blocks = 4 )
-                       ( size = 96 data = 696 ecc = 272 regions = 4 blocks = 4 )
-                       ( size = 104 data = 816 ecc = 336 regions = 4 blocks = 6 )
-                       ( size = 120 data = 1050 ecc = 408 regions = 6 blocks = 6 )
-                       ( size = 132 data = 1304 ecc = 496 regions = 6 blocks = 8 )
-                       ( size = 144 data = 1558 ecc = 620 regions = 6 blocks = 10 ) ).
+    DATA temp50 LIKE lt_size.
+    DATA temp51 LIKE LINE OF temp50.
+    DATA temp52 TYPE string.
+    DATA lt_cp TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+      DATA lv_cp LIKE LINE OF lt_cp.
+      FIELD-SYMBOLS <temp13> LIKE LINE OF lt_cp.
+      DATA temp14 LIKE sy-tabix.
+        DATA lv_next LIKE LINE OF lt_cp.
+        FIELD-SYMBOLS <temp15> LIKE LINE OF lt_cp.
+        DATA temp16 LIKE sy-tabix.
+          DATA temp53 LIKE LINE OF lt_word.
+        DATA temp54 LIKE LINE OF lt_word.
+        DATA temp55 LIKE LINE OF lt_word.
+      DATA lv_pad TYPE i.
+    TYPES temp6 TYPE STANDARD TABLE OF ty_t_int WITH DEFAULT KEY.
+DATA lt_block TYPE temp6.
+    DATA lt_one TYPE ty_t_int.
+      DATA temp56 TYPE ty_t_int.
+    DATA lv_word LIKE LINE OF lt_word.
+      FIELD-SYMBOLS <block> TYPE zabaputil_cl_util_pdf_barcode=>ty_t_int.
+    DATA lv_per_block TYPE ty_s_size-ecc.
+      DATA lv_block LIKE sy-tabix.
+      DATA lt_ecc TYPE zabaputil_cl_util_pdf_barcode=>ty_t_int.
+      DATA lv_ecc LIKE LINE OF lt_ecc.
+        FIELD-SYMBOLS <temp57> LIKE LINE OF lt_final.
+        DATA temp58 LIKE sy-tabix.
+    DATA lv_region TYPE ty_s_size-size.
+    DATA lv_inner TYPE ty_s_size-size.
+    DATA lt_module TYPE zabaputil_cl_util_pdf_barcode=>ty_t_int.
+    DATA lv_y TYPE i.
+      DATA lv_ry TYPE i.
+      DATA lv_x TYPE i.
+        DATA lv_rx TYPE i.
+          DATA temp59 TYPE string.
+          DATA temp60 TYPE string.
+          FIELD-SYMBOLS <temp61> LIKE LINE OF lt_module.
+          DATA temp62 LIKE sy-tabix.
+    CLEAR temp50.
+    temp51-size = 10.
+    temp51-data = 3.
+    temp51-ecc = 5.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 12.
+    temp51-data = 5.
+    temp51-ecc = 7.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 14.
+    temp51-data = 8.
+    temp51-ecc = 10.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 16.
+    temp51-data = 12.
+    temp51-ecc = 12.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 18.
+    temp51-data = 18.
+    temp51-ecc = 14.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 20.
+    temp51-data = 22.
+    temp51-ecc = 18.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 22.
+    temp51-data = 30.
+    temp51-ecc = 20.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 24.
+    temp51-data = 36.
+    temp51-ecc = 24.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 26.
+    temp51-data = 44.
+    temp51-ecc = 28.
+    temp51-regions = 1.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 32.
+    temp51-data = 62.
+    temp51-ecc = 36.
+    temp51-regions = 2.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 36.
+    temp51-data = 86.
+    temp51-ecc = 42.
+    temp51-regions = 2.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 40.
+    temp51-data = 114.
+    temp51-ecc = 48.
+    temp51-regions = 2.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 44.
+    temp51-data = 144.
+    temp51-ecc = 56.
+    temp51-regions = 2.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 48.
+    temp51-data = 174.
+    temp51-ecc = 68.
+    temp51-regions = 2.
+    temp51-blocks = 1.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 52.
+    temp51-data = 204.
+    temp51-ecc = 84.
+    temp51-regions = 2.
+    temp51-blocks = 2.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 64.
+    temp51-data = 280.
+    temp51-ecc = 112.
+    temp51-regions = 4.
+    temp51-blocks = 2.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 72.
+    temp51-data = 368.
+    temp51-ecc = 144.
+    temp51-regions = 4.
+    temp51-blocks = 4.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 80.
+    temp51-data = 456.
+    temp51-ecc = 192.
+    temp51-regions = 4.
+    temp51-blocks = 4.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 88.
+    temp51-data = 576.
+    temp51-ecc = 224.
+    temp51-regions = 4.
+    temp51-blocks = 4.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 96.
+    temp51-data = 696.
+    temp51-ecc = 272.
+    temp51-regions = 4.
+    temp51-blocks = 4.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 104.
+    temp51-data = 816.
+    temp51-ecc = 336.
+    temp51-regions = 4.
+    temp51-blocks = 6.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 120.
+    temp51-data = 1050.
+    temp51-ecc = 408.
+    temp51-regions = 6.
+    temp51-blocks = 6.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 132.
+    temp51-data = 1304.
+    temp51-ecc = 496.
+    temp51-regions = 6.
+    temp51-blocks = 8.
+    INSERT temp51 INTO TABLE temp50.
+    temp51-size = 144.
+    temp51-data = 1558.
+    temp51-ecc = 620.
+    temp51-regions = 6.
+    temp51-blocks = 10.
+    INSERT temp51 INTO TABLE temp50.
+    lt_size = temp50.
 
     " ASCII encodation: two digits in one codeword, a character above 127
     " after an upper shift
-    DATA(lt_cp) = zabaputil_cl_util_pdf_context=>c_get_codepoints( CONV string( val ) ).
+    temp52 = val.
+    lt_cp = zabaputil_cl_util_pdf_context=>c_get_codepoints( temp52 ).
     WHILE lv_pos < lines( lt_cp ).
-      DATA(lv_cp) = lt_cp[ lv_pos + 1 ].
+      temp14 = sy-tabix.
+      READ TABLE lt_cp INDEX lv_pos + 1 ASSIGNING <temp13>.
+      sy-tabix = temp14.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_cp = <temp13>.
       IF lv_cp >= 48 AND lv_cp <= 57 AND lv_pos + 1 < lines( lt_cp ).
-        DATA(lv_next) = lt_cp[ lv_pos + 2 ].
+        temp16 = sy-tabix.
+        READ TABLE lt_cp INDEX lv_pos + 2 ASSIGNING <temp15>.
+        sy-tabix = temp16.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_next = <temp15>.
         IF lv_next >= 48 AND lv_next <= 57.
-          INSERT 130 + ( lv_cp - 48 ) * 10 + lv_next - 48 INTO TABLE lt_word.
+          temp53 = 130 + ( lv_cp - 48 ) * 10 + lv_next - 48.
+          INSERT temp53 INTO TABLE lt_word.
           lv_pos = lv_pos + 2.
           CONTINUE.
         ENDIF.
@@ -927,9 +1361,11 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
             val = `PDF: a Data Matrix takes characters up to U+00FF`.
       ELSEIF lv_cp > 127.
         INSERT 235 INTO TABLE lt_word.
-        INSERT lv_cp - 127 INTO TABLE lt_word.
+        temp54 = lv_cp - 127.
+        INSERT temp54 INTO TABLE lt_word.
       ELSE.
-        INSERT lv_cp + 1 INTO TABLE lt_word.
+        temp55 = lv_cp + 1.
+        INSERT temp55 INTO TABLE lt_word.
       ENDIF.
       lv_pos = lv_pos + 1.
     ENDWHILE.
@@ -951,7 +1387,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
       INSERT 129 INTO TABLE lt_word.
     ENDIF.
     WHILE lines( lt_word ) < ls_size-data.
-      DATA(lv_pad) = 129 + ( 149 * ( lines( lt_word ) + 1 ) ) MOD 253 + 1.
+      lv_pad = 129 + ( 149 * ( lines( lt_word ) + 1 ) ) MOD 253 + 1.
       IF lv_pad > 254.
         lv_pad = lv_pad - 254.
       ENDIF.
@@ -959,46 +1395,51 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     ENDWHILE.
 
     " error correction per block; codeword i goes to block i mod blocks
-    DATA lt_block TYPE STANDARD TABLE OF ty_t_int WITH EMPTY KEY.
-    DATA lt_one   TYPE ty_t_int.
     DO ls_size-blocks TIMES.
-      INSERT VALUE ty_t_int( ) INTO TABLE lt_block.
+      CLEAR temp56.
+      INSERT temp56 INTO TABLE lt_block.
     ENDDO.
-    LOOP AT lt_word INTO DATA(lv_word).
-      ASSIGN lt_block[ ( sy-tabix - 1 ) MOD ls_size-blocks + 1 ] TO FIELD-SYMBOL(<block>).
+    LOOP AT lt_word INTO lv_word.
+      READ TABLE lt_block INDEX ( sy-tabix - 1 ) MOD ls_size-blocks + 1 ASSIGNING <block>.
       INSERT lv_word INTO TABLE <block>.
     ENDLOOP.
     lt_final = lt_word.
     DO ls_size-ecc TIMES.
       INSERT 0 INTO TABLE lt_final.
     ENDDO.
-    DATA(lv_per_block) = ls_size-ecc DIV ls_size-blocks.
+    lv_per_block = ls_size-ecc DIV ls_size-blocks.
     LOOP AT lt_block INTO lt_one.
-      DATA(lv_block) = sy-tabix.
-      DATA(lt_ecc) = reed_solomon( data  = lt_one
+      lv_block = sy-tabix.
+      lt_ecc = reed_solomon( data  = lt_one
                                    count = lv_per_block
                                    poly  = 301
                                    first = 1 ).
-      LOOP AT lt_ecc INTO DATA(lv_ecc).
-        lt_final[ ls_size-data + ( sy-tabix - 1 ) * ls_size-blocks + lv_block ] = lv_ecc.
+      LOOP AT lt_ecc INTO lv_ecc.
+        temp58 = sy-tabix.
+        READ TABLE lt_final INDEX ls_size-data + ( sy-tabix - 1 ) * ls_size-blocks + lv_block ASSIGNING <temp57>.
+        sy-tabix = temp58.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        <temp57> = lv_ecc.
       ENDLOOP.
     ENDLOOP.
 
     " the codewords placed in the data regions as one matrix, then the
     " regions with their finder patterns
-    DATA(lv_region) = ( ls_size-size - 2 * ls_size-regions ) DIV ls_size-regions.
-    DATA(lv_inner) = lv_region * ls_size-regions.
-    DATA(lt_module) = dm_place( rows      = lv_inner
+    lv_region = ( ls_size-size - 2 * ls_size-regions ) DIV ls_size-regions.
+    lv_inner = lv_region * ls_size-regions.
+    lt_module = dm_place( rows      = lv_inner
                                 cols      = lv_inner
                                 codewords = lt_final ).
 
-    DATA(lv_y) = 0.
+    lv_y = 0.
     WHILE lv_y < ls_size-size.
       CLEAR lv_row.
-      DATA(lv_ry) = lv_y MOD ( lv_region + 2 ).
-      DATA(lv_x) = 0.
+      lv_ry = lv_y MOD ( lv_region + 2 ).
+      lv_x = 0.
       WHILE lv_x < ls_size-size.
-        DATA(lv_rx) = lv_x MOD ( lv_region + 2 ).
+        lv_rx = lv_x MOD ( lv_region + 2 ).
         IF lv_ry = lv_region + 1.
           " the bottom edge of a region: solid
           lv_row = lv_row && `1`.
@@ -1007,14 +1448,30 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
           lv_row = lv_row && `1`.
         ELSEIF lv_ry = 0.
           " the top edge: dark and light by turns
-          lv_row = lv_row && COND string( WHEN lv_rx MOD 2 = 0 THEN `1` ELSE `0` ).
+          IF lv_rx MOD 2 = 0.
+            temp59 = `1`.
+          ELSE.
+            temp59 = `0`.
+          ENDIF.
+          lv_row = lv_row && temp59.
         ELSEIF lv_rx = lv_region + 1.
           " the right edge: dark and light by turns
-          lv_row = lv_row && COND string( WHEN lv_ry MOD 2 = 1 THEN `1` ELSE `0` ).
+          IF lv_ry MOD 2 = 1.
+            temp60 = `1`.
+          ELSE.
+            temp60 = `0`.
+          ENDIF.
+          lv_row = lv_row && temp60.
         ELSE.
           lv_i = ( ( lv_y DIV ( lv_region + 2 ) ) * lv_region + lv_ry - 1 ) * lv_inner
                  + ( lv_x DIV ( lv_region + 2 ) ) * lv_region + lv_rx - 1.
-          lv_row = lv_row && |{ lt_module[ lv_i + 1 ] }|.
+          temp62 = sy-tabix.
+          READ TABLE lt_module INDEX lv_i + 1 ASSIGNING <temp61>.
+          sy-tabix = temp62.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_row = lv_row && |{ <temp61> }|.
         ENDIF.
         lv_x = lv_x + 1.
       ENDWHILE.
@@ -1026,7 +1483,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
   METHOD modules.
 
-    DATA(lv_type) = to_upper( condense( type ) ).
+    DATA lv_type TYPE string.
+    lv_type = to_upper( condense( type ) ).
     IF lv_type = cs_type-code128.
       INSERT code128( val ) INTO TABLE result.
     ELSEIF lv_type = cs_type-ean13.
@@ -1059,6 +1517,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
   METHOD gf_tables.
 
     DATA lv_value TYPE i VALUE 1.
+      FIELD-SYMBOLS <temp63> LIKE LINE OF log.
+      DATA temp64 LIKE sy-tabix.
 
     CLEAR exp.
     CLEAR log.
@@ -1067,7 +1527,13 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     ENDDO.
     DO 255 TIMES.
       INSERT lv_value INTO TABLE exp.
-      log[ lv_value + 1 ] = sy-index - 1.
+      temp64 = sy-tabix.
+      READ TABLE log INDEX lv_value + 1 ASSIGNING <temp63>.
+      sy-tabix = temp64.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp63> = sy-index - 1.
       lv_value = lv_value * 2.
       IF lv_value >= 256.
         lv_value = xor( a = lv_value
@@ -1086,6 +1552,35 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_factor    TYPE i.
     DATA lv_term      TYPE i.
     DATA lv_index     TYPE i.
+      DATA lv_root LIKE LINE OF lt_exp.
+      FIELD-SYMBOLS <temp17> LIKE LINE OF lt_exp.
+      DATA temp18 LIKE sy-tabix.
+      DATA lv_coefficient LIKE LINE OF lt_generator.
+          FIELD-SYMBOLS <temp65> LIKE LINE OF lt_exp.
+          DATA temp66 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp19> LIKE LINE OF lt_log.
+          DATA temp20 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp1> LIKE LINE OF lt_log.
+          DATA temp2 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp67> LIKE LINE OF lt_next.
+          DATA temp68 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp21> LIKE LINE OF lt_next.
+          DATA temp22 LIKE sy-tabix.
+    DATA lv_byte LIKE LINE OF data.
+      FIELD-SYMBOLS <temp69> LIKE LINE OF result.
+      DATA temp70 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp71> LIKE LINE OF lt_generator.
+        DATA temp72 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp73> LIKE LINE OF lt_exp.
+          DATA temp74 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp23> LIKE LINE OF lt_log.
+          DATA temp24 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp3> LIKE LINE OF lt_log.
+          DATA temp4 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp75> LIKE LINE OF result.
+          DATA temp76 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp25> LIKE LINE OF result.
+          DATA temp26 LIKE sy-tabix.
 
     gf_tables( EXPORTING poly = poly
                IMPORTING exp  = lt_exp
@@ -1094,17 +1589,53 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     " the generator: the product of (x - a^i), highest power first
     INSERT 1 INTO TABLE lt_generator.
     DO count TIMES.
-      DATA(lv_root) = lt_exp[ ( first + sy-index - 1 ) MOD 255 + 1 ].
+      temp18 = sy-tabix.
+      READ TABLE lt_exp INDEX ( first + sy-index - 1 ) MOD 255 + 1 ASSIGNING <temp17>.
+      sy-tabix = temp18.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_root = <temp17>.
       CLEAR lt_next.
-      LOOP AT lt_generator INTO DATA(lv_coefficient).
+      LOOP AT lt_generator INTO lv_coefficient.
         INSERT lv_coefficient INTO TABLE lt_next.
       ENDLOOP.
       INSERT 0 INTO TABLE lt_next.
       LOOP AT lt_generator INTO lv_coefficient.
         lv_index = sy-tabix + 1.
         IF lv_coefficient <> 0.
-          lv_term = lt_exp[ ( lt_log[ lv_coefficient + 1 ] + lt_log[ lv_root + 1 ] ) MOD 255 + 1 ].
-          lt_next[ lv_index ] = xor( a = lt_next[ lv_index ]
+          temp66 = sy-tabix.
+          temp20 = sy-tabix.
+          READ TABLE lt_log INDEX lv_coefficient + 1 ASSIGNING <temp19>.
+          sy-tabix = temp20.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp2 = sy-tabix.
+          READ TABLE lt_log INDEX lv_root + 1 ASSIGNING <temp1>.
+          sy-tabix = temp2.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          READ TABLE lt_exp INDEX ( <temp19> + <temp1> ) MOD 255 + 1 ASSIGNING <temp65>.
+          sy-tabix = temp66.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_term = <temp65>.
+          temp68 = sy-tabix.
+          READ TABLE lt_next INDEX lv_index ASSIGNING <temp67>.
+          sy-tabix = temp68.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp22 = sy-tabix.
+          READ TABLE lt_next INDEX lv_index ASSIGNING <temp21>.
+          sy-tabix = temp22.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          <temp67> = xor( a = <temp21>
                                      b = lv_term ).
         ENDIF.
       ENDLOOP.
@@ -1115,9 +1646,15 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DO count TIMES.
       INSERT 0 INTO TABLE result.
     ENDDO.
-    LOOP AT data INTO DATA(lv_byte).
+    LOOP AT data INTO lv_byte.
+      temp70 = sy-tabix.
+      READ TABLE result INDEX 1 ASSIGNING <temp69>.
+      sy-tabix = temp70.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
       lv_factor = xor( a = lv_byte
-                       b = result[ 1 ] ).
+                       b = <temp69> ).
       DELETE result INDEX 1.
       INSERT 0 INTO TABLE result.
       IF lv_factor = 0.
@@ -1125,10 +1662,46 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
       ENDIF.
       lv_index = 0.
       WHILE lv_index < count.
-        lv_coefficient = lt_generator[ lv_index + 2 ].
+        temp72 = sy-tabix.
+        READ TABLE lt_generator INDEX lv_index + 2 ASSIGNING <temp71>.
+        sy-tabix = temp72.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_coefficient = <temp71>.
         IF lv_coefficient <> 0.
-          lv_term = lt_exp[ ( lt_log[ lv_coefficient + 1 ] + lt_log[ lv_factor + 1 ] ) MOD 255 + 1 ].
-          result[ lv_index + 1 ] = xor( a = result[ lv_index + 1 ]
+          temp74 = sy-tabix.
+          temp24 = sy-tabix.
+          READ TABLE lt_log INDEX lv_coefficient + 1 ASSIGNING <temp23>.
+          sy-tabix = temp24.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp4 = sy-tabix.
+          READ TABLE lt_log INDEX lv_factor + 1 ASSIGNING <temp3>.
+          sy-tabix = temp4.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          READ TABLE lt_exp INDEX ( <temp23> + <temp3> ) MOD 255 + 1 ASSIGNING <temp73>.
+          sy-tabix = temp74.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_term = <temp73>.
+          temp76 = sy-tabix.
+          READ TABLE result INDEX lv_index + 1 ASSIGNING <temp75>.
+          sy-tabix = temp76.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          temp26 = sy-tabix.
+          READ TABLE result INDEX lv_index + 1 ASSIGNING <temp25>.
+          sy-tabix = temp26.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          <temp75> = xor( a = <temp25>
                                         b = lv_term ).
         ENDIF.
         lv_index = lv_index + 1.
@@ -1142,12 +1715,20 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_row TYPE string.
     DATA lv_y   TYPE i.
     DATA lv_x   TYPE i.
+        FIELD-SYMBOLS <temp77> LIKE LINE OF matrix-t_module.
+        DATA temp78 LIKE sy-tabix.
 
     WHILE lv_y < matrix-size.
       CLEAR lv_row.
       lv_x = 0.
       WHILE lv_x < matrix-size.
-        lv_row = lv_row && |{ matrix-t_module[ lv_y * matrix-size + lv_x + 1 ] }|.
+        temp78 = sy-tabix.
+        READ TABLE matrix-t_module INDEX lv_y * matrix-size + lv_x + 1 ASSIGNING <temp77>.
+        sy-tabix = temp78.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_row = lv_row && |{ <temp77> }|.
         lv_x = lv_x + 1.
       ENDWHILE.
       INSERT lv_row INTO TABLE result.
@@ -1158,10 +1739,33 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
   METHOD set.
 
-    DATA(lv_index) = y * matrix-size + x + 1.
-    matrix-t_module[ lv_index ] = COND #( WHEN val = abap_true THEN 1 ELSE 0 ).
+    DATA lv_index TYPE i.
+    FIELD-SYMBOLS <temp79> LIKE LINE OF matrix-t_module.
+    DATA temp80 LIKE sy-tabix.
+    DATA temp27 TYPE i.
+      FIELD-SYMBOLS <temp81> LIKE LINE OF matrix-t_fixed.
+      DATA temp82 LIKE sy-tabix.
+    lv_index = y * matrix-size + x + 1.
+    temp80 = sy-tabix.
+    READ TABLE matrix-t_module INDEX lv_index ASSIGNING <temp79>.
+    sy-tabix = temp80.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    IF val = abap_true.
+      temp27 = 1.
+    ELSE.
+      temp27 = 0.
+    ENDIF.
+    <temp79> = temp27.
     IF fixed = abap_true.
-      matrix-t_fixed[ lv_index ] = 1.
+      temp82 = sy-tabix.
+      READ TABLE matrix-t_fixed INDEX lv_index ASSIGNING <temp81>.
+      sy-tabix = temp82.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp81> = 1.
     ENDIF.
 
   ENDMETHOD.
@@ -1169,6 +1773,19 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
   METHOD qr_blocks.
 
     DATA lv_table TYPE string.
+    TYPES temp7 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_entry TYPE temp7.
+    DATA lv_key TYPE string.
+    DATA lv_entry LIKE LINE OF lt_entry.
+      TYPES temp8 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_group TYPE temp8.
+      DATA lv_group LIKE LINE OF lt_group.
+        DATA lv_count TYPE string.
+        DATA lv_total TYPE string.
+        DATA lv_data TYPE string.
+        DATA temp83 LIKE LINE OF t_count.
+        DATA temp84 LIKE LINE OF t_total.
+        DATA temp85 LIKE LINE OF t_data.
 
     CLEAR t_count.
     CLEAR t_total.
@@ -1208,20 +1825,23 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
       `,122;18,153,123 38M:13,74,46;32,75,47 38Q:48,54,24;14,55,25 38H:42,45,15;32,46,16 39L:20,1` &&
       `47,117;4,148,118 39M:40,75,47;7,76,48 39Q:43,54,24;22,55,25 39H:10,45,15;67,46,16 40L:19,1` &&
       `48,118;6,149,119 40M:18,75,47;31,76,48 40Q:34,54,24;34,55,25 40H:20,45,15;61,46,16`.
-    SPLIT lv_table AT ` ` INTO TABLE DATA(lt_entry).
-    DATA(lv_key) = |{ version }{ ecc }:|.
-    LOOP AT lt_entry INTO DATA(lv_entry).
+    SPLIT lv_table AT ` ` INTO TABLE lt_entry.
+    lv_key = |{ version }{ ecc }:|.
+    LOOP AT lt_entry INTO lv_entry.
       IF strlen( lv_entry ) <= strlen( lv_key ) OR substring( val = lv_entry
                                                              len = strlen( lv_key ) ) <> lv_key.
         CONTINUE.
       ENDIF.
       SPLIT substring( val = lv_entry
-                       off = strlen( lv_key ) ) AT `;` INTO TABLE DATA(lt_group).
-      LOOP AT lt_group INTO DATA(lv_group).
-        SPLIT lv_group AT `,` INTO DATA(lv_count) DATA(lv_total) DATA(lv_data).
-        INSERT CONV i( lv_count ) INTO TABLE t_count.
-        INSERT CONV i( lv_total ) INTO TABLE t_total.
-        INSERT CONV i( lv_data ) INTO TABLE t_data.
+                       off = strlen( lv_key ) ) AT `;` INTO TABLE lt_group.
+      LOOP AT lt_group INTO lv_group.
+        SPLIT lv_group AT `,` INTO lv_count lv_total lv_data.
+        temp83 = lv_count.
+        INSERT temp83 INTO TABLE t_count.
+        temp84 = lv_total.
+        INSERT temp84 INTO TABLE t_total.
+        temp85 = lv_data.
+        INSERT temp85 INTO TABLE t_data.
       ENDLOOP.
       RETURN.
     ENDLOOP.
@@ -1240,24 +1860,63 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_rem   TYPE i.
     DATA lv_bits  TYPE i.
 
-    DATA(lv_size) = matrix-size.
+    DATA lv_size LIKE matrix-size.
+      DATA temp6 TYPE xsdboolean.
+      DATA temp7 TYPE xsdboolean.
+    DATA temp86 TYPE ty_t_int.
+    DATA temp28 LIKE LINE OF temp86.
+    DATA temp29 LIKE LINE OF temp86.
+    DATA lt_center LIKE temp86.
+          FIELD-SYMBOLS <temp88> LIKE LINE OF lt_center.
+          DATA temp89 LIKE sy-tabix.
+          FIELD-SYMBOLS <temp90> LIKE LINE OF lt_center.
+          DATA temp91 LIKE sy-tabix.
+            DATA temp8 TYPE xsdboolean.
+      TYPES temp9 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_version TYPE temp9.
+      TYPES temp10 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_position TYPE temp10.
+      FIELD-SYMBOLS <temp30> LIKE LINE OF lt_version.
+      DATA temp31 LIKE sy-tabix.
+      DATA lv_count TYPE i.
+      DATA lv_row_text LIKE LINE OF lt_position.
+        DATA lv_row_index LIKE sy-tabix.
+        DATA lv_col_text LIKE LINE OF lt_position.
+          DATA lv_col_index LIKE sy-tabix.
+              DATA temp92 TYPE i.
+              DATA temp32 TYPE i.
+              DATA temp11 TYPE xsdboolean.
+        DATA lv_bit TYPE abap_bool.
+        DATA temp12 TYPE xsdboolean.
+    lv_size = matrix-size.
 
     " the timing patterns
     lv_i = 0.
     WHILE lv_i < lv_size.
+      temp6 = boolc( lv_i MOD 2 = 0 ).
       set( EXPORTING x = 6
                      y = lv_i
-                     val = xsdbool( lv_i MOD 2 = 0 )
+                     val = temp6
            CHANGING matrix = matrix ).
+      temp7 = boolc( lv_i MOD 2 = 0 ).
       set( EXPORTING x = lv_i
                      y = 6
-                     val = xsdbool( lv_i MOD 2 = 0 )
+                     val = temp7
            CHANGING matrix = matrix ).
       lv_i = lv_i + 1.
     ENDWHILE.
 
     " the three finder patterns with their separators
-    DATA(lt_center) = VALUE ty_t_int( ( 3 ) ( 3 ) ( lv_size - 4 ) ( 3 ) ( 3 ) ( lv_size - 4 ) ).
+    CLEAR temp86.
+    INSERT 3 INTO TABLE temp86.
+    INSERT 3 INTO TABLE temp86.
+    temp28 = lv_size - 4.
+    INSERT temp28 INTO TABLE temp86.
+    INSERT 3 INTO TABLE temp86.
+    INSERT 3 INTO TABLE temp86.
+    temp29 = lv_size - 4.
+    INSERT temp29 INTO TABLE temp86.
+    lt_center = temp86.
     lv_i = 1.
     WHILE lv_i < 6.
       lv_dy = -4.
@@ -1266,12 +1925,25 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
         WHILE lv_dx <= 4.
           lv_dist = nmax( val1 = abs( lv_dx )
                           val2 = abs( lv_dy ) ).
-          lv_x = lt_center[ lv_i ] + lv_dx.
-          lv_y = lt_center[ lv_i + 1 ] + lv_dy.
+          temp89 = sy-tabix.
+          READ TABLE lt_center INDEX lv_i ASSIGNING <temp88>.
+          sy-tabix = temp89.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_x = <temp88> + lv_dx.
+          temp91 = sy-tabix.
+          READ TABLE lt_center INDEX lv_i + 1 ASSIGNING <temp90>.
+          sy-tabix = temp91.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          lv_y = <temp90> + lv_dy.
           IF lv_x >= 0 AND lv_x < lv_size AND lv_y >= 0 AND lv_y < lv_size.
+            temp8 = boolc( lv_dist <> 2 AND lv_dist <> 4 ).
             set( EXPORTING x = lv_x
                            y = lv_y
-                           val = xsdbool( lv_dist <> 2 AND lv_dist <> 4 )
+                           val = temp8
                  CHANGING matrix = matrix ).
           ENDIF.
           lv_dx = lv_dx + 1.
@@ -1289,13 +1961,19 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
       `4,98,122 6,30,54,78,102,126 6,26,52,78,104,130 6,30,56,82,108,134 6,34,60,86,112,138 6,30,` &&
       `58,86,114,142 6,34,62,90,118,146 6,30,54,78,102,126,150 6,24,50,76,102,128,154 6,28,54,80,` &&
       `106,132,158 6,32,58,84,110,136,162 6,26,54,82,110,138,166 6,30,58,86,114,142,170`.
-      SPLIT lv_table AT ` ` INTO TABLE DATA(lt_version).
-      SPLIT lt_version[ version - 1 ] AT `,` INTO TABLE DATA(lt_position).
-      DATA(lv_count) = lines( lt_position ).
-      LOOP AT lt_position INTO DATA(lv_row_text).
-        DATA(lv_row_index) = sy-tabix.
-        LOOP AT lt_position INTO DATA(lv_col_text).
-          DATA(lv_col_index) = sy-tabix.
+      SPLIT lv_table AT ` ` INTO TABLE lt_version.
+      temp31 = sy-tabix.
+      READ TABLE lt_version INDEX version - 1 ASSIGNING <temp30>.
+      sy-tabix = temp31.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      SPLIT <temp30> AT `,` INTO TABLE lt_position.
+      lv_count = lines( lt_position ).
+      LOOP AT lt_position INTO lv_row_text.
+        lv_row_index = sy-tabix.
+        LOOP AT lt_position INTO lv_col_text.
+          lv_col_index = sy-tabix.
           IF ( lv_row_index = 1 AND lv_col_index = 1 ) OR ( lv_row_index = 1 AND lv_col_index = lv_count )
               OR ( lv_row_index = lv_count AND lv_col_index = 1 ).
             CONTINUE.
@@ -1304,10 +1982,12 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
           WHILE lv_dy <= 2.
             lv_dx = -2.
             WHILE lv_dx <= 2.
-              set( EXPORTING x = CONV i( lv_col_text ) + lv_dx
-                             y = CONV i( lv_row_text ) + lv_dy
-                             val = xsdbool( nmax( val1 = abs( lv_dx )
-                                                  val2 = abs( lv_dy ) ) <> 1 )
+              temp92 = lv_col_text.
+              temp32 = lv_row_text.
+              temp11 = boolc( nmax( val1 = abs( lv_dx ) val2 = abs( lv_dy ) ) <> 1 ).
+              set( EXPORTING x = temp92 + lv_dx
+                             y = temp32 + lv_dy
+                             val = temp11
                    CHANGING matrix = matrix ).
               lv_dx = lv_dx + 1.
             ENDWHILE.
@@ -1332,8 +2012,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
       lv_bits = version * 4096 + lv_rem.
       lv_i = 0.
       WHILE lv_i < 18.
-        DATA(lv_bit) = xsdbool( ( lv_bits DIV ipow( base = 2
-                                                    exp  = lv_i ) ) MOD 2 = 1 ).
+        temp12 = boolc( ( lv_bits DIV ipow( base = 2 exp = lv_i ) ) MOD 2 = 1 ).
+        lv_bit = temp12.
         set( EXPORTING x = lv_size - 11 + lv_i MOD 3
                        y = lv_i DIV 3
                        val = lv_bit
@@ -1355,10 +2035,23 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_i    TYPE i.
     DATA lv_bit  TYPE abap_bool.
 
-    DATA(lv_size) = matrix-size.
+    DATA lv_size LIKE matrix-size.
+    DATA temp93 TYPE i.
+    DATA lv_data LIKE temp93.
+      DATA temp13 TYPE xsdboolean.
+    lv_size = matrix-size.
 
     " 2 bits of the error correction, 3 of the mask, 10 of BCH code
-    DATA(lv_data) = COND i( WHEN ecc = `L` THEN 1 WHEN ecc = `M` THEN 0 WHEN ecc = `Q` THEN 3 ELSE 2 ).
+    IF ecc = `L`.
+      temp93 = 1.
+    ELSEIF ecc = `M`.
+      temp93 = 0.
+    ELSEIF ecc = `Q`.
+      temp93 = 3.
+    ELSE.
+      temp93 = 2.
+    ENDIF.
+    lv_data = temp93.
     lv_data = lv_data * 8 + mask.
     lv_rem = lv_data.
     DO 10 TIMES.
@@ -1369,8 +2062,8 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
                    b = 21522 ).
 
     WHILE lv_i < 15.
-      lv_bit = xsdbool( ( lv_bits DIV ipow( base = 2
-                                            exp  = lv_i ) ) MOD 2 = 1 ).
+      temp13 = boolc( ( lv_bits DIV ipow( base = 2 exp = lv_i ) ) MOD 2 = 1 ).
+      lv_bit = temp13.
       " beside the finder pattern at the top left
       IF lv_i <= 5.
         set( EXPORTING x = 8 y = lv_i val = lv_bit CHANGING matrix = matrix ).
@@ -1396,24 +2089,40 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD qr_masked.
+        DATA temp14 TYPE xsdboolean.
+        DATA temp15 TYPE xsdboolean.
+        DATA temp16 TYPE xsdboolean.
+        DATA temp17 TYPE xsdboolean.
+        DATA temp18 TYPE xsdboolean.
+        DATA temp19 TYPE xsdboolean.
+        DATA temp20 TYPE xsdboolean.
+        DATA temp21 TYPE xsdboolean.
 
     CASE mask.
       WHEN 0.
-        result = xsdbool( ( x + y ) MOD 2 = 0 ).
+        temp14 = boolc( ( x + y ) MOD 2 = 0 ).
+        result = temp14.
       WHEN 1.
-        result = xsdbool( y MOD 2 = 0 ).
+        temp15 = boolc( y MOD 2 = 0 ).
+        result = temp15.
       WHEN 2.
-        result = xsdbool( x MOD 3 = 0 ).
+        temp16 = boolc( x MOD 3 = 0 ).
+        result = temp16.
       WHEN 3.
-        result = xsdbool( ( x + y ) MOD 3 = 0 ).
+        temp17 = boolc( ( x + y ) MOD 3 = 0 ).
+        result = temp17.
       WHEN 4.
-        result = xsdbool( ( x DIV 3 + y DIV 2 ) MOD 2 = 0 ).
+        temp18 = boolc( ( x DIV 3 + y DIV 2 ) MOD 2 = 0 ).
+        result = temp18.
       WHEN 5.
-        result = xsdbool( ( x * y ) MOD 2 + ( x * y ) MOD 3 = 0 ).
+        temp19 = boolc( ( x * y ) MOD 2 + ( x * y ) MOD 3 = 0 ).
+        result = temp19.
       WHEN 6.
-        result = xsdbool( ( ( x * y ) MOD 2 + ( x * y ) MOD 3 ) MOD 2 = 0 ).
+        temp20 = boolc( ( ( x * y ) MOD 2 + ( x * y ) MOD 3 ) MOD 2 = 0 ).
+        result = temp20.
       WHEN 7.
-        result = xsdbool( ( ( x + y ) MOD 2 + ( x * y ) MOD 3 ) MOD 2 = 0 ).
+        temp21 = boolc( ( ( x + y ) MOD 2 + ( x * y ) MOD 3 ) MOD 2 = 0 ).
+        result = temp21.
     ENDCASE.
 
   ENDMETHOD.
@@ -1427,12 +2136,28 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_last TYPE i.
     DATA lv_dark TYPE i.
     DATA lv_line TYPE string.
+      DATA lv_dir LIKE sy-index.
+          DATA temp94 TYPE i.
+            FIELD-SYMBOLS <temp33> LIKE LINE OF matrix-t_module.
+            DATA temp34 LIKE sy-tabix.
+            FIELD-SYMBOLS <temp35> LIKE LINE OF matrix-t_module.
+            DATA temp36 LIKE sy-tabix.
+          DATA lv_module LIKE temp94.
+        FIELD-SYMBOLS <temp95> LIKE LINE OF matrix-t_module.
+        DATA temp96 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp97> LIKE LINE OF matrix-t_module.
+        DATA temp98 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp37> LIKE LINE OF matrix-t_module.
+        DATA temp38 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp5> LIKE LINE OF matrix-t_module.
+        DATA temp6 LIKE sy-tabix.
+    DATA lv_total TYPE i.
 
     lv_size = matrix-size.
 
     " rule 1 and 3, along the rows (lv_dir 1) and the columns (2)
     DO 2 TIMES.
-      DATA(lv_dir) = sy-index.
+      lv_dir = sy-index.
       lv_a = 0.
       WHILE lv_a < lv_size.
         lv_run = 0.
@@ -1440,8 +2165,24 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
         CLEAR lv_line.
         lv_b = 0.
         WHILE lv_b < lv_size.
-          DATA(lv_module) = COND i( WHEN lv_dir = 1 THEN matrix-t_module[ lv_a * lv_size + lv_b + 1 ]
-                                    ELSE matrix-t_module[ lv_b * lv_size + lv_a + 1 ] ).
+          IF lv_dir = 1.
+            temp34 = sy-tabix.
+            READ TABLE matrix-t_module INDEX lv_a * lv_size + lv_b + 1 ASSIGNING <temp33>.
+            sy-tabix = temp34.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            temp94 = <temp33>.
+          ELSE.
+            temp36 = sy-tabix.
+            READ TABLE matrix-t_module INDEX lv_b * lv_size + lv_a + 1 ASSIGNING <temp35>.
+            sy-tabix = temp36.
+            IF sy-subrc <> 0.
+              ASSERT 1 = 0.
+            ENDIF.
+            temp94 = <temp35>.
+          ENDIF.
+          lv_module = temp94.
           lv_line = lv_line && |{ lv_module }|.
           IF lv_module = lv_last.
             lv_run = lv_run + 1.
@@ -1472,10 +2213,38 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     WHILE lv_a < lv_size - 1.
       lv_b = 0.
       WHILE lv_b < lv_size - 1.
-        lv_module = matrix-t_module[ lv_a * lv_size + lv_b + 1 ].
-        IF lv_module = matrix-t_module[ lv_a * lv_size + lv_b + 2 ]
-            AND lv_module = matrix-t_module[ ( lv_a + 1 ) * lv_size + lv_b + 1 ]
-            AND lv_module = matrix-t_module[ ( lv_a + 1 ) * lv_size + lv_b + 2 ].
+        temp96 = sy-tabix.
+        READ TABLE matrix-t_module INDEX lv_a * lv_size + lv_b + 1 ASSIGNING <temp95>.
+        sy-tabix = temp96.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_module = <temp95>.
+        temp98 = sy-tabix.
+        READ TABLE matrix-t_module INDEX lv_a * lv_size + lv_b + 2 ASSIGNING <temp97>.
+        sy-tabix = temp98.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        IF lv_module = <temp97>.
+          temp38 = sy-tabix.
+          READ TABLE matrix-t_module INDEX ( lv_a + 1 ) * lv_size + lv_b + 1 ASSIGNING <temp37>.
+          sy-tabix = temp38.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+        ENDIF.
+        IF lv_module = <temp97> AND lv_module = <temp37>.
+          temp6 = sy-tabix.
+          READ TABLE matrix-t_module INDEX ( lv_a + 1 ) * lv_size + lv_b + 2 ASSIGNING <temp5>.
+          sy-tabix = temp6.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+        ENDIF.
+        IF lv_module = <temp97>
+            AND lv_module = <temp37>
+            AND lv_module = <temp5>.
           result = result + 3.
         ENDIF.
         lv_b = lv_b + 1.
@@ -1487,7 +2256,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     LOOP AT matrix-t_module INTO lv_module.
       lv_dark = lv_dark + lv_module.
     ENDLOOP.
-    DATA(lv_total) = lv_size * lv_size.
+    lv_total = lv_size * lv_size.
     result = result + abs( lv_dark * 2 - lv_total ) * 10 DIV lv_total * 10.
 
   ENDMETHOD.
@@ -1496,6 +2265,13 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
     DATA lv_row TYPE i.
     DATA lv_col TYPE i.
+    DATA lv_value TYPE i.
+      FIELD-SYMBOLS <temp99> LIKE LINE OF codewords.
+      DATA temp100 LIKE sy-tabix.
+    DATA lv_dark TYPE i.
+    FIELD-SYMBOLS <temp101> LIKE LINE OF modules.
+    DATA temp102 LIKE sy-tabix.
+    DATA temp39 TYPE i.
 
     lv_row = row.
     lv_col = col.
@@ -1508,13 +2284,30 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
       lv_row = lv_row + 4 - ( cols + 4 ) MOD 8.
     ENDIF.
     " 2 for a light module that is placed, 1 for a dark one
-    DATA(lv_value) = 0.
+    lv_value = 0.
     IF codeword <= lines( codewords ).
-      lv_value = codewords[ codeword ].
+      temp100 = sy-tabix.
+      READ TABLE codewords INDEX codeword ASSIGNING <temp99>.
+      sy-tabix = temp100.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_value = <temp99>.
     ENDIF.
-    DATA(lv_dark) = ( lv_value DIV ipow( base = 2
+    lv_dark = ( lv_value DIV ipow( base = 2
                                          exp  = 8 - bit ) ) MOD 2.
-    modules[ lv_row * cols + lv_col + 1 ] = COND #( WHEN lv_dark = 1 THEN 1 ELSE 2 ).
+    temp102 = sy-tabix.
+    READ TABLE modules INDEX lv_row * cols + lv_col + 1 ASSIGNING <temp101>.
+    sy-tabix = temp102.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    IF lv_dark = 1.
+      temp39 = 1.
+    ELSE.
+      temp39 = 2.
+    ENDIF.
+    <temp101> = temp39.
 
   ENDMETHOD.
 
@@ -1523,6 +2316,17 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_pos TYPE i VALUE 1.
     DATA lv_row TYPE i VALUE 4.
     DATA lv_col TYPE i.
+        FIELD-SYMBOLS <temp103> LIKE LINE OF result.
+        DATA temp104 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp105> LIKE LINE OF result.
+        DATA temp106 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp107> LIKE LINE OF result.
+    DATA temp108 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp109> LIKE LINE OF result.
+      DATA temp110 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp111> LIKE LINE OF result.
+      DATA temp112 LIKE sy-tabix.
+    FIELD-SYMBOLS <module> LIKE LINE OF result.
 
     DO rows * cols TIMES.
       INSERT 0 INTO TABLE result.
@@ -1577,7 +2381,15 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
       " up and to the right
       DO.
-        IF lv_row < rows AND lv_col >= 0 AND result[ lv_row * cols + lv_col + 1 ] = 0.
+        IF lv_row < rows AND lv_col >= 0.
+          temp104 = sy-tabix.
+          READ TABLE result INDEX lv_row * cols + lv_col + 1 ASSIGNING <temp103>.
+          sy-tabix = temp104.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+        ENDIF.
+        IF lv_row < rows AND lv_col >= 0 AND <temp103> = 0.
           dm_module( EXPORTING row = lv_row - 2 col = lv_col - 2 codeword = lv_pos bit = 1 rows = rows cols = cols codewords = codewords CHANGING modules = result ).
           dm_module( EXPORTING row = lv_row - 2 col = lv_col - 1 codeword = lv_pos bit = 2 rows = rows cols = cols codewords = codewords CHANGING modules = result ).
           dm_module( EXPORTING row = lv_row - 1 col = lv_col - 2 codeword = lv_pos bit = 3 rows = rows cols = cols codewords = codewords CHANGING modules = result ).
@@ -1599,7 +2411,15 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
       " down and to the left
       DO.
-        IF lv_row >= 0 AND lv_col < cols AND result[ lv_row * cols + lv_col + 1 ] = 0.
+        IF lv_row >= 0 AND lv_col < cols.
+          temp106 = sy-tabix.
+          READ TABLE result INDEX lv_row * cols + lv_col + 1 ASSIGNING <temp105>.
+          sy-tabix = temp106.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+        ENDIF.
+        IF lv_row >= 0 AND lv_col < cols AND <temp105> = 0.
           dm_module( EXPORTING row = lv_row - 2 col = lv_col - 2 codeword = lv_pos bit = 1 rows = rows cols = cols codewords = codewords CHANGING modules = result ).
           dm_module( EXPORTING row = lv_row - 2 col = lv_col - 1 codeword = lv_pos bit = 2 rows = rows cols = cols codewords = codewords CHANGING modules = result ).
           dm_module( EXPORTING row = lv_row - 1 col = lv_col - 2 codeword = lv_pos bit = 3 rows = rows cols = cols codewords = codewords CHANGING modules = result ).
@@ -1625,13 +2445,31 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     ENDDO.
 
     " a corner that no codeword reached: a fixed pattern
-    IF result[ rows * cols ] = 0.
-      result[ rows * cols ] = 1.
-      result[ ( rows - 2 ) * cols + cols - 1 ] = 1.
+    temp108 = sy-tabix.
+    READ TABLE result INDEX rows * cols ASSIGNING <temp107>.
+    sy-tabix = temp108.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    IF <temp107> = 0.
+      temp110 = sy-tabix.
+      READ TABLE result INDEX rows * cols ASSIGNING <temp109>.
+      sy-tabix = temp110.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp109> = 1.
+      temp112 = sy-tabix.
+      READ TABLE result INDEX ( rows - 2 ) * cols + cols - 1 ASSIGNING <temp111>.
+      sy-tabix = temp112.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      <temp111> = 1.
     ENDIF.
 
     " 1 dark, everything else light
-    LOOP AT result ASSIGNING FIELD-SYMBOL(<module>).
+    LOOP AT result ASSIGNING <module>.
       IF <module> <> 1.
         <module> = 0.
       ENDIF.
@@ -1649,13 +2487,26 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     DATA lv_start  TYPE i.
     DATA lv_off    TYPE i.
 
-    DATA(lt_row) = modules( type = type
+    DATA lt_row TYPE string_table.
+    DATA lv_cols TYPE i.
+    FIELD-SYMBOLS <temp40> LIKE LINE OF lt_row.
+    DATA temp41 LIKE sy-tabix.
+    DATA lv_rows TYPE i.
+    DATA lv_height LIKE lv_h.
+    DATA lv_row LIKE LINE OF lt_row.
+    lt_row = modules( type = type
                             val  = val ).
     IF lt_row IS INITIAL.
       RETURN.
     ENDIF.
-    DATA(lv_cols) = strlen( lt_row[ 1 ] ).
-    DATA(lv_rows) = lines( lt_row ).
+    temp41 = sy-tabix.
+    READ TABLE lt_row INDEX 1 ASSIGNING <temp40>.
+    sy-tabix = temp41.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    lv_cols = strlen( <temp40> ).
+    lv_rows = lines( lt_row ).
 
     lv_w = w.
     lv_h = h.
@@ -1664,7 +2515,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
 
     " a linear code fills the box; the modules of a matrix code are square
     lv_module = lv_w / lv_cols.
-    DATA(lv_height) = lv_h.
+    lv_height = lv_h.
     IF lv_rows > 1.
       lv_module = nmin( val1 = lv_w / lv_cols
                         val2 = lv_h / lv_rows ).
@@ -1672,7 +2523,7 @@ CLASS zabaputil_cl_util_pdf_barcode IMPLEMENTATION.
     ENDIF.
 
     " a run of dark modules in a row is one rectangle
-    LOOP AT lt_row INTO DATA(lv_row).
+    LOOP AT lt_row INTO lv_row.
       lv_y = y.
       lv_y = lv_y + ( sy-tabix - 1 ) * lv_height.
       lv_off = 0.

@@ -38,7 +38,7 @@ CLASS zabaputil_cl_util_pdf_font_std DEFINITION
         "! the piece is for the fallback font
         fallback TYPE abap_bool,
       END OF ty_s_part.
-    TYPES ty_t_part TYPE STANDARD TABLE OF ty_s_part WITH EMPTY KEY.
+    TYPES ty_t_part TYPE STANDARD TABLE OF ty_s_part WITH DEFAULT KEY.
 
     "! The font for the characters WinAnsiEncoding does not have
     METHODS set_fallback
@@ -99,13 +99,15 @@ CLASS zabaputil_cl_util_pdf_font_std DEFINITION
 
     DATA mv_name     TYPE string.
     DATA mo_fallback TYPE REF TO zabaputil_if_util_pdf_font.
-    DATA mt_missing  TYPE HASHED TABLE OF i WITH UNIQUE KEY table_line.
+    TYPES temp1_0beb2aa5f1 TYPE HASHED TABLE OF i WITH UNIQUE KEY table_line.
+DATA mt_missing  TYPE temp1_0beb2aa5f1.
     DATA mv_resource TYPE string.
     DATA mv_ascent   TYPE i.
     DATA mv_descent  TYPE i.
     " the widths of the codes 32 to 255 in thousandths of the font size;
     " empty for Courier, where every character is 600 wide
-    DATA mt_width    TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    TYPES temp2_0beb2aa5f1 TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+DATA mt_width    TYPE temp2_0beb2aa5f1.
 
     "! The codes of a text in WinAnsiEncoding, a question mark for what
     "! the encoding does not have
@@ -151,21 +153,40 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
     DATA lv_char TYPE string.
     DATA lv_off  TYPE i.
 
-    DATA(lv_text) = CONV string( val ).
+    DATA temp6 TYPE string.
+    DATA lv_text LIKE temp6.
+      DATA temp7 TYPE zabaputil_cl_util_pdf_font_std=>ty_s_part.
+    DATA temp8 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA lv_cp LIKE LINE OF temp8.
+      DATA temp9 TYPE i.
+      DATA lv_length LIKE temp9.
+      DATA lv_fallback TYPE abap_bool.
+      DATA temp1 TYPE xsdboolean.
+    temp6 = val.
+    lv_text = temp6.
     IF mo_fallback IS NOT BOUND.
-      INSERT VALUE #( text = lv_text ) INTO TABLE result.
+      CLEAR temp7.
+      temp7-text = lv_text.
+      INSERT temp7 INTO TABLE result.
       RETURN.
     ENDIF.
 
     " character by character: a code point of more than 16 bits is two
     " characters of the string, and both go to the fallback font
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( lv_text ) INTO DATA(lv_cp).
-      DATA(lv_length) = COND i( WHEN lv_cp > 65535 THEN 2 ELSE 1 ).
+    temp8 = zabaputil_cl_util_pdf_context=>c_get_codepoints( lv_text ).
+    LOOP AT temp8 INTO lv_cp.
+      IF lv_cp > 65535.
+        temp9 = 2.
+      ELSE.
+        temp9 = 1.
+      ENDIF.
+      lv_length = temp9.
       lv_char = substring( val = lv_text
                            off = lv_off
                            len = lv_length ).
       lv_off = lv_off + lv_length.
-      DATA(lv_fallback) = xsdbool( winansi( lv_cp ) = 0 ).
+      temp1 = boolc( winansi( lv_cp ) = 0 ).
+      lv_fallback = temp1.
       IF lv_fallback <> ls_part-fallback AND ls_part-text IS NOT INITIAL.
         INSERT ls_part INTO TABLE result.
         CLEAR ls_part-text.
@@ -218,11 +239,13 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
 
   METHOD missing.
 
-    DATA lt_code TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    TYPES temp3 TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+DATA lt_code TYPE temp3.
+    DATA lv_cp LIKE LINE OF lt_code.
 
     lt_code = mt_missing.
     SORT lt_code BY table_line.
-    LOOP AT lt_code INTO DATA(lv_cp).
+    LOOP AT lt_code INTO lv_cp.
       INSERT char( lv_cp ) INTO TABLE result.
     ENDLOOP.
 
@@ -232,7 +255,10 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
 
     DATA lv_family TYPE string.
 
-    DATA(lv_name) = CONV string( name ).
+    DATA temp10 TYPE string.
+    DATA lv_name LIKE temp10.
+    temp10 = name.
+    lv_name = temp10.
     IF lv_name CP `Times*`.
       lv_family = `Times`.
     ELSEIF lv_name CP `Courier*`.
@@ -269,6 +295,10 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
 
     DATA lv_metrics TYPE string.
     DATA lv_width   TYPE i.
+    DATA lv_widths TYPE string.
+    TYPES temp4 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_width TYPE temp4.
+    DATA lv_text LIKE LINE OF lt_width.
 
     mv_name = name.
     mv_resource = resource.
@@ -315,9 +345,9 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
     IF lv_metrics IS INITIAL.
       RETURN.
     ENDIF.
-    DATA(lv_widths) = widths( lv_metrics ).
-    SPLIT lv_widths AT ` ` INTO TABLE DATA(lt_width).
-    LOOP AT lt_width INTO DATA(lv_text).
+    lv_widths = widths( lv_metrics ).
+    SPLIT lv_widths AT ` ` INTO TABLE lt_width.
+    LOOP AT lt_width INTO lv_text.
       lv_width = lv_text.
       INSERT lv_width INTO TABLE mt_width.
     ENDLOOP.
@@ -337,13 +367,18 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
     DATA lv_hex  TYPE string.
 
     " what is written as a question mark, for missing( )
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO DATA(lv_cp).
+    DATA temp11 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA lv_cp LIKE LINE OF temp11.
+    DATA temp12 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    temp11 = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    LOOP AT temp11 INTO lv_cp.
       IF winansi( lv_cp ) = 0.
         INSERT lv_cp INTO TABLE mt_missing.
       ENDIF.
     ENDLOOP.
 
-    LOOP AT codes( val ) INTO lv_code.
+    temp12 = codes( val ).
+    LOOP AT temp12 INTO lv_code.
       lv_x = lv_code.
       lv_hex = lv_x.
       result = result && lv_hex.
@@ -358,12 +393,27 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
     DATA lv_sum   TYPE i.
     DATA lv_size  TYPE f.
     DATA lv_index TYPE i.
+      DATA lt_part TYPE zabaputil_cl_util_pdf_font_std=>ty_t_part.
+      FIELD-SYMBOLS <temp13> LIKE LINE OF lt_part.
+      DATA temp14 LIKE sy-tabix.
+        DATA ls_part LIKE LINE OF lt_part.
+    DATA temp15 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+        FIELD-SYMBOLS <temp16> LIKE LINE OF mt_width.
+        DATA temp17 LIKE sy-tabix.
 
     " the pieces of the fallback font are as wide as it makes them
     IF mo_fallback IS BOUND.
-      DATA(lt_part) = parts( val ).
-      IF lines( lt_part ) > 1 OR ( lines( lt_part ) = 1 AND lt_part[ 1 ]-fallback = abap_true ).
-        LOOP AT lt_part INTO DATA(ls_part).
+      lt_part = parts( val ).
+      IF NOT ( lines( lt_part ) > 1 ) AND lines( lt_part ) = 1.
+        temp14 = sy-tabix.
+        READ TABLE lt_part INDEX 1 ASSIGNING <temp13>.
+        sy-tabix = temp14.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+      ENDIF.
+      IF lines( lt_part ) > 1 OR ( lines( lt_part ) = 1 AND <temp13>-fallback = abap_true ).
+        LOOP AT lt_part INTO ls_part.
           IF ls_part-fallback = abap_true.
             result = result + mo_fallback->width( val  = ls_part-text
                                                   size = size ).
@@ -376,7 +426,8 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
       ENDIF.
     ENDIF.
 
-    LOOP AT codes( val ) INTO lv_code.
+    temp15 = codes( val ).
+    LOOP AT temp15 INTO lv_code.
       IF lv_code < 32.
         CONTINUE.
       ENDIF.
@@ -384,7 +435,13 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
         lv_sum = lv_sum + 600.
       ELSE.
         lv_index = lv_code - 31.
-        lv_sum = lv_sum + mt_width[ lv_index ].
+        temp17 = sy-tabix.
+        READ TABLE mt_width INDEX lv_index ASSIGNING <temp16>.
+        sy-tabix = temp17.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_sum = lv_sum + <temp16>.
       ENDIF.
     ENDLOOP.
 
@@ -423,7 +480,9 @@ CLASS zabaputil_cl_util_pdf_font_std IMPLEMENTATION.
     DATA lv_cp   TYPE i.
     DATA lv_code TYPE i.
 
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO lv_cp.
+    DATA temp18 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    temp18 = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    LOOP AT temp18 INTO lv_cp.
       lv_code = winansi( lv_cp ).
       IF lv_code = 0.
         lv_code = 63.

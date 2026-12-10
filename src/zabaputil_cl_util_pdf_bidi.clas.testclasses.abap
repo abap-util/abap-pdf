@@ -56,8 +56,10 @@ CLASS ltcl_bidi IMPLEMENTATION.
     DATA lv_x TYPE x LENGTH 2.
     DATA lv_i TYPE i.
 
-    SPLIT val AT ` ` INTO TABLE DATA(lt_code).
-    LOOP AT lt_code INTO DATA(lv_code).
+    DATA lt_code TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+    DATA lv_code LIKE LINE OF lt_code.
+    SPLIT val AT ` ` INTO TABLE lt_code.
+    LOOP AT lt_code INTO lv_code.
       lv_x = lv_code.
       lv_i = lv_x.
       result = result && zabaputil_cl_util_pdf_font_std=>char( lv_i ).
@@ -69,7 +71,10 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
     DATA lt_code TYPE string_table.
 
-    LOOP AT zabaputil_cl_util_pdf_context=>c_get_codepoints( val ) INTO DATA(lv_code).
+    DATA temp1 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+    DATA lv_code LIKE LINE OF temp1.
+    temp1 = zabaputil_cl_util_pdf_context=>c_get_codepoints( val ).
+    LOOP AT temp1 INTO lv_code.
       INSERT zabaputil_cl_util_pdf_writer=>hex_word( lv_code ) INTO TABLE lt_code.
     ENDLOOP.
     result = concat_lines_of( table = lt_code
@@ -103,7 +108,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD latin_untouched.
     " a text without Hebrew or Arabic is what it was, to the character
-    DATA(lv_text) = `Total (net): 1,234.50 EUR - 15% [a] <b>  `.
+    DATA lv_text TYPE string.
+    lv_text = `Total (net): 1,234.50 EUR - 15% [a] <b>  `.
     cl_abap_unit_assert=>assert_equals( exp = lv_text
                                         act = zabaputil_cl_util_pdf_bidi=>visual( lv_text ) ).
     cl_abap_unit_assert=>assert_equals( exp = lv_text
@@ -181,7 +187,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD shape_joins.
     " initial, medial, final: the letters of a word join
-    DATA(lv_shaped) = zabaputil_cl_util_pdf_bidi=>shape( text( `0643 062A 0627 0628` ) ).
+    DATA lv_shaped TYPE string.
+    lv_shaped = zabaputil_cl_util_pdf_bidi=>shape( text( `0643 062A 0627 0628` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `FEDB FE98 FE8E FE8F`
                                         act = codes( lv_shaped ) ).
     " shaped once more it is the same, and read as its letters it is what it was
@@ -193,7 +200,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD shape_lam_alef.
     " lam and alef are one glyph - isolated, and final after a letter that joins
-    DATA(lv_shaped) = zabaputil_cl_util_pdf_bidi=>shape( text( `0644 0627 0020 0633 0644 0627 0645` ) ).
+    DATA lv_shaped TYPE string.
+    lv_shaped = zabaputil_cl_util_pdf_bidi=>shape( text( `0644 0627 0020 0633 0644 0627 0645` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `FEFB 0020 FEB3 FEFC FEE1`
                                         act = codes( lv_shaped ) ).
     " shaped once more it is the same, and read as its letters it is what it was
@@ -205,7 +213,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD shape_right_joining.
     " dal and reh join to the letter before them only
-    DATA(lv_shaped) = zabaputil_cl_util_pdf_bidi=>shape( text( `062F 0631 0633` ) ).
+    DATA lv_shaped TYPE string.
+    lv_shaped = zabaputil_cl_util_pdf_bidi=>shape( text( `062F 0631 0633` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `FEA9 FEAD FEB1`
                                         act = codes( lv_shaped ) ).
     " shaped once more it is the same, and read as its letters it is what it was
@@ -217,7 +226,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD shape_marks_transparent.
     " a vowel mark between two letters does not part them
-    DATA(lv_shaped) = zabaputil_cl_util_pdf_bidi=>shape( text( `0645 064F 062D 064E 0645 064E 0651 062F` ) ).
+    DATA lv_shaped TYPE string.
+    lv_shaped = zabaputil_cl_util_pdf_bidi=>shape( text( `0645 064F 062D 064E 0645 064E 0651 062F` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `FEE3 064F FEA4 064E FEE4 064E 0651 FEAA`
                                         act = codes( lv_shaped ) ).
     " shaped once more it is the same, and read as its letters it is what it was
@@ -229,7 +239,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD shape_tatweel.
     " a tatweel joins on both sides
-    DATA(lv_shaped) = zabaputil_cl_util_pdf_bidi=>shape( text( `0628 0640 0628` ) ).
+    DATA lv_shaped TYPE string.
+    lv_shaped = zabaputil_cl_util_pdf_bidi=>shape( text( `0628 0640 0628` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `FE91 0640 FE90`
                                         act = codes( lv_shaped ) ).
     " shaped once more it is the same, and read as its letters it is what it was
@@ -241,7 +252,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD shape_zwnj.
     " a zero width non-joiner parts two letters
-    DATA(lv_shaped) = zabaputil_cl_util_pdf_bidi=>shape( text( `0628 0628 200C 0628 0628` ) ).
+    DATA lv_shaped TYPE string.
+    lv_shaped = zabaputil_cl_util_pdf_bidi=>shape( text( `0628 0628 200C 0628 0628` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `FE91 FE90 200C FE91 FE90`
                                         act = codes( lv_shaped ) ).
     " shaped once more it is the same, and read as its letters it is what it was
@@ -253,7 +265,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD shape_persian.
     " the letters of Persian have forms of their own
-    DATA(lv_shaped) = zabaputil_cl_util_pdf_bidi=>shape( text( `067E 0698 0648 0647 0634 0020 06AF 0627 0641` ) ).
+    DATA lv_shaped TYPE string.
+    lv_shaped = zabaputil_cl_util_pdf_bidi=>shape( text( `067E 0698 0648 0647 0634 0020 06AF 0627 0641` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `FB58 FB8B FEED FEEB FEB6 0020 FB94 FE8E FED1`
                                         act = codes( lv_shaped ) ).
     " shaped once more it is the same, and read as its letters it is what it was
@@ -265,7 +278,8 @@ CLASS ltcl_bidi IMPLEMENTATION.
 
   METHOD shape_mixed.
     " Latin, digits and Hebrew stay what they are
-    DATA(lv_shaped) = zabaputil_cl_util_pdf_bidi=>shape( text( `0053 0041 0050 0020 0034 0037 0031 0031 0020 05E9 05DC 05D5 05DD 0020 0641 0627 062A 0648 0631 0629` ) ).
+    DATA lv_shaped TYPE string.
+    lv_shaped = zabaputil_cl_util_pdf_bidi=>shape( text( `0053 0041 0050 0020 0034 0037 0031 0031 0020 05E9 05DC 05D5 05DD 0020 0641 0627 062A 0648 0631 0629` ) ).
     cl_abap_unit_assert=>assert_equals( exp = `0053 0041 0050 0020 0034 0037 0031 0031 0020 05E9 05DC 05D5 05DD 0020 FED3 FE8E FE97 FEEE FEAD FE93`
                                         act = codes( lv_shaped ) ).
     " shaped once more it is the same, and read as its letters it is what it was
@@ -279,31 +293,144 @@ CLASS ltcl_bidi IMPLEMENTATION.
     " a line of three texts - two Hebrew letters and a blank, ab, a blank
     " and a Hebrew letter: it runs from right to left, so the last text is
     " drawn first; together the pieces are the line as visual( ) has it
-    DATA(lt_text) = VALUE string_table( ( text( `05D0 05D1 0020` ) ) ( `ab` ) ( text( `0020 05D2` ) ) ).
-    DATA(lt_piece) = zabaputil_cl_util_pdf_bidi=>pieces( lt_text ).
+    DATA temp2 TYPE string_table.
+    DATA lt_text LIKE temp2.
+    DATA lt_piece TYPE zabaputil_cl_util_pdf_bidi=>ty_t_piece.
+    FIELD-SYMBOLS <temp4> LIKE LINE OF lt_piece.
+    DATA temp5 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp6> LIKE LINE OF lt_piece.
+    DATA temp7 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp8> LIKE LINE OF lt_piece.
+    DATA temp9 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp10> LIKE LINE OF lt_piece.
+    DATA temp11 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp12> LIKE LINE OF lt_piece.
+    DATA temp13 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp14> LIKE LINE OF lt_piece.
+    DATA temp15 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp16> LIKE LINE OF lt_piece.
+    DATA temp17 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp1> LIKE LINE OF lt_piece.
+    DATA temp3 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp2> LIKE LINE OF lt_piece.
+    DATA temp4 LIKE sy-tabix.
+    DATA temp18 TYPE string_table.
+    FIELD-SYMBOLS <temp20> LIKE LINE OF lt_piece.
+    DATA temp21 LIKE sy-tabix.
+    DATA temp22 TYPE string_table.
+    FIELD-SYMBOLS <temp24> LIKE LINE OF lt_piece.
+    DATA temp25 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp26> LIKE LINE OF lt_piece.
+    DATA temp27 LIKE sy-tabix.
+    CLEAR temp2.
+    INSERT text( `05D0 05D1 0020` ) INTO TABLE temp2.
+    INSERT `ab` INTO TABLE temp2.
+    INSERT text( `0020 05D2` ) INTO TABLE temp2.
+    lt_text = temp2.
+    lt_piece = zabaputil_cl_util_pdf_bidi=>pieces( lt_text ).
     cl_abap_unit_assert=>assert_equals( exp = 3 act = lines( lt_piece ) ).
-    cl_abap_unit_assert=>assert_equals( exp = 3 act = lt_piece[ 1 ]-index ).
-    cl_abap_unit_assert=>assert_equals( exp = `05D2 0020` act = codes( lt_piece[ 1 ]-text ) ).
-    cl_abap_unit_assert=>assert_equals( exp = 2 act = lt_piece[ 2 ]-index ).
-    cl_abap_unit_assert=>assert_equals( exp = `ab` act = lt_piece[ 2 ]-text ).
-    cl_abap_unit_assert=>assert_equals( exp = 1 act = lt_piece[ 3 ]-index ).
-    cl_abap_unit_assert=>assert_equals( exp = `0020 05D1 05D0` act = codes( lt_piece[ 3 ]-text ) ).
+    temp5 = sy-tabix.
+    READ TABLE lt_piece INDEX 1 ASSIGNING <temp4>.
+    sy-tabix = temp5.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = 3 act = <temp4>-index ).
+    temp7 = sy-tabix.
+    READ TABLE lt_piece INDEX 1 ASSIGNING <temp6>.
+    sy-tabix = temp7.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = `05D2 0020` act = codes( <temp6>-text ) ).
+    temp9 = sy-tabix.
+    READ TABLE lt_piece INDEX 2 ASSIGNING <temp8>.
+    sy-tabix = temp9.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = 2 act = <temp8>-index ).
+    temp11 = sy-tabix.
+    READ TABLE lt_piece INDEX 2 ASSIGNING <temp10>.
+    sy-tabix = temp11.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = `ab` act = <temp10>-text ).
+    temp13 = sy-tabix.
+    READ TABLE lt_piece INDEX 3 ASSIGNING <temp12>.
+    sy-tabix = temp13.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = 1 act = <temp12>-index ).
+    temp15 = sy-tabix.
+    READ TABLE lt_piece INDEX 3 ASSIGNING <temp14>.
+    sy-tabix = temp15.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = `0020 05D1 05D0` act = codes( <temp14>-text ) ).
+    temp17 = sy-tabix.
+    READ TABLE lt_piece INDEX 1 ASSIGNING <temp16>.
+    sy-tabix = temp17.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    temp3 = sy-tabix.
+    READ TABLE lt_piece INDEX 2 ASSIGNING <temp1>.
+    sy-tabix = temp3.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    temp4 = sy-tabix.
+    READ TABLE lt_piece INDEX 3 ASSIGNING <temp2>.
+    sy-tabix = temp4.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     cl_abap_unit_assert=>assert_equals(
         exp = zabaputil_cl_util_pdf_bidi=>visual( concat_lines_of( lt_text ) )
-        act = lt_piece[ 1 ]-text && lt_piece[ 2 ]-text && lt_piece[ 3 ]-text ).
+        act = <temp16>-text && <temp1>-text && <temp2>-text ).
 
     " a text in the middle of a line from left to right is turned where
     " it stands, and a number in it is a piece between two of the text
-    lt_text = VALUE #( ( `x ` ) ( text( `05D0 0020 0031 0020 05D1` ) ) ( ` y` ) ).
+    CLEAR temp18.
+    INSERT `x ` INTO TABLE temp18.
+    INSERT text( `05D0 0020 0031 0020 05D1` ) INTO TABLE temp18.
+    INSERT ` y` INTO TABLE temp18.
+    lt_text = temp18.
     lt_piece = zabaputil_cl_util_pdf_bidi=>pieces( lt_text ).
     cl_abap_unit_assert=>assert_equals( exp = 3 act = lines( lt_piece ) ).
-    cl_abap_unit_assert=>assert_equals( exp = `05D1 0020 0031 0020 05D0` act = codes( lt_piece[ 2 ]-text ) ).
+    temp21 = sy-tabix.
+    READ TABLE lt_piece INDEX 2 ASSIGNING <temp20>.
+    sy-tabix = temp21.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = `05D1 0020 0031 0020 05D0` act = codes( <temp20>-text ) ).
 
     " without Hebrew or Arabic the texts are the pieces; an empty one is none
-    lt_piece = zabaputil_cl_util_pdf_bidi=>pieces( VALUE #( ( `a` ) ( `` ) ( `b` ) ) ).
+    CLEAR temp22.
+    INSERT `a` INTO TABLE temp22.
+    INSERT `` INTO TABLE temp22.
+    INSERT `b` INTO TABLE temp22.
+    lt_piece = zabaputil_cl_util_pdf_bidi=>pieces( temp22 ).
     cl_abap_unit_assert=>assert_equals( exp = 2 act = lines( lt_piece ) ).
-    cl_abap_unit_assert=>assert_equals( exp = 3 act = lt_piece[ 2 ]-index ).
-    cl_abap_unit_assert=>assert_equals( exp = `b` act = lt_piece[ 2 ]-text ).
+    temp25 = sy-tabix.
+    READ TABLE lt_piece INDEX 2 ASSIGNING <temp24>.
+    sy-tabix = temp25.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = 3 act = <temp24>-index ).
+    temp27 = sy-tabix.
+    READ TABLE lt_piece INDEX 2 ASSIGNING <temp26>.
+    sy-tabix = temp27.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    cl_abap_unit_assert=>assert_equals( exp = `b` act = <temp26>-text ).
   ENDMETHOD.
 
 ENDCLASS.

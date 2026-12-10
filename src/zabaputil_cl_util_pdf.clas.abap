@@ -297,11 +297,15 @@ CLASS zabaputil_cl_util_pdf DEFINITION
     DATA mv_width    TYPE f.
     DATA mv_height   TYPE f.
     DATA mv_compress TYPE abap_bool.
-    DATA mt_page     TYPE STANDARD TABLE OF REF TO zabaputil_cl_util_pdf_page WITH EMPTY KEY.
-    DATA mt_font     TYPE STANDARD TABLE OF ty_s_font WITH EMPTY KEY.
+    TYPES temp1_734257b9d7 TYPE STANDARD TABLE OF REF TO zabaputil_cl_util_pdf_page WITH DEFAULT KEY.
+DATA mt_page     TYPE temp1_734257b9d7.
+    TYPES temp2_734257b9d7 TYPE STANDARD TABLE OF ty_s_font WITH DEFAULT KEY.
+DATA mt_font     TYPE temp2_734257b9d7.
     DATA mo_fallback TYPE REF TO zabaputil_if_util_pdf_font.
-    DATA mt_image    TYPE STANDARD TABLE OF REF TO zabaputil_cl_util_pdf_image WITH EMPTY KEY.
-    DATA mt_info     TYPE STANDARD TABLE OF ty_s_info WITH EMPTY KEY.
+    TYPES temp3_734257b9d7 TYPE STANDARD TABLE OF REF TO zabaputil_cl_util_pdf_image WITH DEFAULT KEY.
+DATA mt_image    TYPE temp3_734257b9d7.
+    TYPES temp4_734257b9d7 TYPE STANDARD TABLE OF ty_s_info WITH DEFAULT KEY.
+DATA mt_info     TYPE temp4_734257b9d7.
     TYPES:
       BEGIN OF ty_s_bookmark,
         title TYPE string,
@@ -309,7 +313,8 @@ CLASS zabaputil_cl_util_pdf DEFINITION
         y     TYPE f,
         level TYPE i,
       END OF ty_s_bookmark.
-    DATA mt_bookmark TYPE STANDARD TABLE OF ty_s_bookmark WITH EMPTY KEY.
+    TYPES temp5_734257b9d7 TYPE STANDARD TABLE OF ty_s_bookmark WITH DEFAULT KEY.
+DATA mt_bookmark TYPE temp5_734257b9d7.
     TYPES:
       BEGIN OF ty_s_attachment,
         name         TYPE string,
@@ -318,12 +323,14 @@ CLASS zabaputil_cl_util_pdf DEFINITION
         description  TYPE string,
         relationship TYPE string,
       END OF ty_s_attachment.
-    DATA mt_attachment TYPE STANDARD TABLE OF ty_s_attachment WITH EMPTY KEY.
+    TYPES temp6_734257b9d7 TYPE STANDARD TABLE OF ty_s_attachment WITH DEFAULT KEY.
+DATA mt_attachment TYPE temp6_734257b9d7.
     DATA mv_pdfa       TYPE abap_bool.
     DATA mv_user       TYPE string.
     DATA mv_owner      TYPE string.
     DATA mv_permission TYPE i.
-    DATA mt_import     TYPE STANDARD TABLE OF REF TO zabaputil_cl_util_pdf_reader WITH EMPTY KEY.
+    TYPES temp7_734257b9d7 TYPE STANDARD TABLE OF REF TO zabaputil_cl_util_pdf_reader WITH DEFAULT KEY.
+DATA mt_import     TYPE temp7_734257b9d7.
     DATA mt_xmp        TYPE string_table.
     " the schemas of the PDF/A extension schema description, an rdf:li each
     DATA mt_xmp_schema TYPE string_table.
@@ -436,12 +443,13 @@ ENDCLASS.
 CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
   METHOD create.
+    DATA lv_unit TYPE string.
 
-    result = NEW #( ).
+    CREATE OBJECT result.
     result->mv_compress = compress.
-    result->mo_struct = NEW #( ).
+    CREATE OBJECT result->mo_struct.
 
-    DATA(lv_unit) = to_lower( unit ).
+    lv_unit = to_lower( unit ).
     CASE lv_unit.
       WHEN `pt`.
         result->mv_scale = 1.
@@ -471,7 +479,9 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     DATA lv_swap TYPE f.
 
-    DATA(lv_format) = to_upper( format ).
+    DATA lv_format TYPE string.
+    DATA lv_orientation TYPE string.
+    lv_format = to_upper( format ).
     CASE lv_format.
       WHEN `A3`.
         width = '841.89'.
@@ -494,7 +504,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
             val = |PDF: { format } is not a page format (A3, A4, A5, LETTER, LEGAL)|.
     ENDCASE.
 
-    DATA(lv_orientation) = to_upper( orientation ).
+    lv_orientation = to_upper( orientation ).
     IF lv_orientation IS NOT INITIAL AND lv_orientation(1) = `L`.
       lv_swap = width.
       width = height.
@@ -507,6 +517,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     DATA lv_width  TYPE f.
     DATA lv_height TYPE f.
+      DATA lv_orientation TYPE string.
 
     lv_width = width.
     lv_height = height.
@@ -521,7 +532,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       " the document's format, turned when it lies the other way
       lv_width = mv_width.
       lv_height = mv_height.
-      DATA(lv_orientation) = to_upper( orientation ).
+      lv_orientation = to_upper( orientation ).
       IF ( lv_orientation(1) = `L` AND lv_width < lv_height )
           OR ( lv_orientation(1) <> `L` AND lv_width > lv_height ).
         lv_width = mv_height.
@@ -534,9 +545,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                              height      = lv_height ).
     ENDIF.
 
-    result = NEW #( width  = lv_width
-                    height = lv_height
-                    scale  = mv_scale ).
+    CREATE OBJECT result EXPORTING width = lv_width height = lv_height scale = mv_scale.
     IF mv_pdfua = abap_true.
       result->set_structure( mo_struct ).
     ENDIF.
@@ -545,13 +554,14 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD set_pdfua.
+    DATA lo_page LIKE LINE OF mt_page.
 
     result = me.
     IF mv_pdfua = abap_true.
       RETURN.
     ENDIF.
     " what is drawn already is neither content nor artifact
-    LOOP AT mt_page INTO DATA(lo_page).
+    LOOP AT mt_page INTO lo_page.
       IF lo_page->content( ) IS NOT INITIAL.
         RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
           EXPORTING
@@ -567,6 +577,8 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD set_signature.
+    DATA lv_element LIKE ms_signature-element.
+    DATA temp6 TYPE string.
 
     result = me.
     IF size < 1.
@@ -574,15 +586,17 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         EXPORTING
           val = `PDF: a signature needs room - set_signature( size = )`.
     ENDIF.
-    DATA(lv_element) = ms_signature-element.
-    ms_signature = VALUE #( signer    = signer
-                            name      = name
-                            reason    = reason
-                            location  = location
-                            contact   = contact
-                            size      = size
-                            subfilter = condense( CONV string( subfilter ) )
-                            element   = lv_element ).
+    lv_element = ms_signature-element.
+    CLEAR ms_signature.
+    ms_signature-signer = signer.
+    ms_signature-name = name.
+    ms_signature-reason = reason.
+    ms_signature-location = location.
+    ms_signature-contact = contact.
+    ms_signature-size = size.
+    temp6 = subfilter.
+    ms_signature-subfilter = condense( temp6 ).
+    ms_signature-element = lv_element.
 
   ENDMETHOD.
 
@@ -590,11 +604,20 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     DATA lv_hex TYPE string.
     DATA lv_pos TYPE i.
+    DATA lv_marker TYPE string.
+    DATA lv_open TYPE i.
+    DATA lv_close TYPE i.
+    DATA lv_total TYPE i.
+    DATA lv_range TYPE string.
+    DATA lv_signed TYPE xstring.
+    DATA lv_signed_hex TYPE string.
+    DATA lv_signature TYPE xstring.
+    DATA lv_digits TYPE string.
 
     lv_hex = file.
     " the room of the byte range, at a byte: a position in the hex text
     " that is even
-    DATA(lv_marker) = zabaputil_cl_util_pdf_writer=>hex( |{ c_byte_range } /Contents <| ).
+    lv_marker = zabaputil_cl_util_pdf_writer=>hex( |{ c_byte_range } /Contents <| ).
     lv_pos = find( val = lv_hex
                    sub = lv_marker ).
     WHILE lv_pos >= 0 AND lv_pos MOD 2 = 1.
@@ -610,11 +633,11 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     " what is signed: from the start to the bracket that opens the
     " signature, and from behind the one that closes it to the end
-    DATA(lv_open) = ( lv_pos + strlen( lv_marker ) ) DIV 2 - 1.
-    DATA(lv_close) = lv_open + 1 + ms_signature-size * 2 + 1.
-    DATA(lv_total) = strlen( lv_hex ) DIV 2.
+    lv_open = ( lv_pos + strlen( lv_marker ) ) DIV 2 - 1.
+    lv_close = lv_open + 1 + ms_signature-size * 2 + 1.
+    lv_total = strlen( lv_hex ) DIV 2.
     " the numbers in the room of the zeros, blanks behind them
-    DATA(lv_range) = |/ByteRange [0 { lv_open } { lv_close } { lv_total - lv_close }|.
+    lv_range = |/ByteRange [0 { lv_open } { lv_close } { lv_total - lv_close }|.
     lv_range = zabaputil_cl_util_pdf_context=>c_pad_right( val = lv_range
                                                        len = strlen( c_byte_range ) - 1 ) && `]`.
     lv_hex = substring( val = lv_hex
@@ -623,14 +646,12 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
              substring( val = lv_hex
                         off = lv_pos + strlen( c_byte_range ) * 2 ).
 
-    DATA lv_signed TYPE xstring.
-    DATA lv_signed_hex TYPE string.
     lv_signed_hex = substring( val = lv_hex
                                len = lv_open * 2 ) &&
                     substring( val = lv_hex
                                off = lv_close * 2 ).
     lv_signed = lv_signed_hex.
-    DATA(lv_signature) = ms_signature-signer->sign( lv_signed ).
+    lv_signature = ms_signature-signer->sign( lv_signed ).
     IF lv_signature IS INITIAL.
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
@@ -644,7 +665,6 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     ENDIF.
 
     " the signature as a hex string of the file: its digits are characters
-    DATA lv_digits TYPE string.
     lv_digits = lv_signature.
     lv_hex = substring( val = lv_hex
                         len = ( lv_open + 1 ) * 2 ) &&
@@ -657,7 +677,9 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
   METHOD set_language.
 
-    mv_language = condense( CONV string( val ) ).
+    DATA temp14 TYPE string.
+    temp14 = val.
+    mv_language = condense( temp14 ).
     result = me.
 
   ENDMETHOD.
@@ -669,13 +691,21 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD page.
+    FIELD-SYMBOLS <temp15> LIKE LINE OF mt_page.
+    DATA temp16 LIKE sy-tabix.
 
     IF val < 1 OR val > lines( mt_page ).
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
           val = |PDF: there is no page { val }|.
     ENDIF.
-    result = mt_page[ val ].
+    temp16 = sy-tabix.
+    READ TABLE mt_page INDEX val ASSIGNING <temp15>.
+    sy-tabix = temp16.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    result = <temp15>.
 
   ENDMETHOD.
 
@@ -688,17 +718,18 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
   METHOD font.
 
     DATA ls_font TYPE ty_s_font.
+    FIELD-SYMBOLS <font> TYPE zabaputil_cl_util_pdf=>ty_s_font.
+    DATA lo_std TYPE REF TO zabaputil_cl_util_pdf_font_std.
 
     " one object per name: asked for twice, it is the same font
     ls_font-name = name.
-    ASSIGN mt_font[ name = ls_font-name ] TO FIELD-SYMBOL(<font>).
+    READ TABLE mt_font WITH KEY name = ls_font-name ASSIGNING <font>.
     IF sy-subrc = 0.
       result = <font>-font.
       RETURN.
     ENDIF.
 
-    DATA(lo_std) = NEW zabaputil_cl_util_pdf_font_std( name     = ls_font-name
-                                                  resource = |F{ lines( mt_font ) + 1 }| ).
+    CREATE OBJECT lo_std TYPE zabaputil_cl_util_pdf_font_std EXPORTING name = ls_font-name resource = |F{ lines( mt_font ) + 1 }|.
     IF mo_fallback IS BOUND.
       lo_std->set_fallback( mo_fallback ).
     ENDIF.
@@ -711,9 +742,10 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
   METHOD set_fallback_font.
 
     DATA lo_std TYPE REF TO zabaputil_cl_util_pdf_font_std.
+    FIELD-SYMBOLS <font> LIKE LINE OF mt_font.
 
     mo_fallback = val.
-    LOOP AT mt_font ASSIGNING FIELD-SYMBOL(<font>).
+    LOOP AT mt_font ASSIGNING <font>.
       TRY.
           lo_std ?= <font>-font.
           lo_std->set_fallback( val ).
@@ -729,11 +761,21 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     DATA lo_std TYPE REF TO zabaputil_cl_util_pdf_font_std.
     DATA lo_ttf TYPE REF TO zabaputil_cl_util_pdf_font_ttf.
 
-    LOOP AT mt_font ASSIGNING FIELD-SYMBOL(<font>).
+    FIELD-SYMBOLS <font> LIKE LINE OF mt_font.
+          DATA temp17 TYPE string_table.
+          DATA lv_char LIKE LINE OF temp17.
+            DATA temp18 LIKE sy-subrc.
+          DATA temp19 TYPE zabaputil_cl_util_pdf_context=>ty_t_codepoint.
+          DATA lv_cp LIKE LINE OF temp19.
+            DATA temp20 LIKE sy-subrc.
+    LOOP AT mt_font ASSIGNING <font>.
       TRY.
           lo_std ?= <font>-font.
-          LOOP AT lo_std->missing( ) INTO DATA(lv_char).
-            IF NOT line_exists( result[ table_line = lv_char ] ).
+          temp17 = lo_std->missing( ).
+          LOOP AT temp17 INTO lv_char.
+            READ TABLE result WITH KEY table_line = lv_char TRANSPORTING NO FIELDS.
+            temp18 = sy-subrc.
+            IF NOT temp18 = 0.
               INSERT lv_char INTO TABLE result.
             ENDIF.
           ENDLOOP.
@@ -741,9 +783,12 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       ENDTRY.
       TRY.
           lo_ttf ?= <font>-font.
-          LOOP AT lo_ttf->missing( ) INTO DATA(lv_cp).
+          temp19 = lo_ttf->missing( ).
+          LOOP AT temp19 INTO lv_cp.
             lv_char = zabaputil_cl_util_pdf_font_std=>char( lv_cp ).
-            IF NOT line_exists( result[ table_line = lv_char ] ).
+            READ TABLE result WITH KEY table_line = lv_char TRANSPORTING NO FIELDS.
+            temp20 = sy-subrc.
+            IF NOT temp20 = 0.
               INSERT lv_char INTO TABLE result.
             ENDIF.
           ENDLOOP.
@@ -757,10 +802,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     DATA ls_font TYPE ty_s_font.
 
-    ls_font-font = NEW zabaputil_cl_util_pdf_font_ttf( content  = content
-                                                  resource = |F{ lines( mt_font ) + 1 }|
-                                                  subset   = subset
-                                                  index    = index ).
+    CREATE OBJECT ls_font-font TYPE zabaputil_cl_util_pdf_font_ttf EXPORTING content = content resource = |F{ lines( mt_font ) + 1 }| subset = subset index = index.
     INSERT ls_font INTO TABLE mt_font.
     result = ls_font-font.
 
@@ -768,8 +810,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
   METHOD image.
 
-    result = NEW #( content  = content
-                    resource = |I{ lines( mt_image ) + 1 }| ).
+    CREATE OBJECT result EXPORTING content = content resource = |I{ lines( mt_image ) + 1 }|.
     INSERT result INTO TABLE mt_image.
 
   ENDMETHOD.
@@ -777,6 +818,8 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
   METHOD add_bookmark.
 
     DATA ls_bookmark TYPE ty_s_bookmark.
+      FIELD-SYMBOLS <temp21> LIKE LINE OF mt_bookmark.
+      DATA temp22 LIKE sy-tabix.
 
     ls_bookmark-title = title.
     ls_bookmark-page = page.
@@ -791,8 +834,14 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     IF mt_bookmark IS INITIAL.
       ls_bookmark-level = 1.
     ELSE.
+      temp22 = sy-tabix.
+      READ TABLE mt_bookmark INDEX lines( mt_bookmark ) ASSIGNING <temp21>.
+      sy-tabix = temp22.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
       ls_bookmark-level = nmin( val1 = ls_bookmark-level
-                                val2 = mt_bookmark[ lines( mt_bookmark ) ]-level + 1 ).
+                                val2 = <temp21>-level + 1 ).
     ENDIF.
     INSERT ls_bookmark INTO TABLE mt_bookmark.
     result = me.
@@ -803,20 +852,44 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     DATA lv_relationship TYPE string.
 
-    DATA(lv_level) = to_upper( condense( level ) ).
+    DATA lv_level TYPE string.
+    DATA temp23 TYPE string.
+    DATA lv_name LIKE temp23.
+      DATA temp24 TYPE string.
+    DATA temp25 TYPE string.
+    DATA lv_fx TYPE string.
+    DATA lv_properties TYPE string.
+    DATA temp26 TYPE string_table.
+    DATA lt_property LIKE temp26.
+    DATA lv_property LIKE LINE OF lt_property.
+      DATA lv_property_name TYPE string.
+      DATA lv_description TYPE string.
+    DATA temp28 LIKE LINE OF mt_xmp_schema.
+    lv_level = to_upper( condense( level ) ).
     IF lv_level <> `MINIMUM` AND lv_level <> `BASIC WL` AND lv_level <> `BASIC` AND lv_level <> `EN 16931`
         AND lv_level <> `EXTENDED` AND lv_level <> `XRECHNUNG`.
       RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
         EXPORTING
           val = |PDF: { level } is no level of Factur-X (MINIMUM, BASIC WL, BASIC, EN 16931, EXTENDED, XRECHNUNG)|.
     ENDIF.
-    DATA(lv_name) = CONV string( file_name ).
+    temp23 = file_name.
+    lv_name = temp23.
     IF lv_name IS INITIAL.
-      lv_name = COND #( WHEN lv_level = `XRECHNUNG` THEN `xrechnung.xml` ELSE `factur-x.xml` ).
+      IF lv_level = `XRECHNUNG`.
+        temp24 = `xrechnung.xml`.
+      ELSE.
+        temp24 = `factur-x.xml`.
+      ENDIF.
+      lv_name = temp24.
     ENDIF.
     " MINIMUM and BASIC WL are no full invoice: the XML is data beside the
     " document, from BASIC on it is the same invoice once more
-    lv_relationship = COND #( WHEN lv_level = `MINIMUM` OR lv_level = `BASIC WL` THEN `Data` ELSE `Alternative` ).
+    IF lv_level = `MINIMUM` OR lv_level = `BASIC WL`.
+      temp25 = `Data`.
+    ELSE.
+      temp25 = `Alternative`.
+    ENDIF.
+    lv_relationship = temp25.
 
     set_pdfa( ).
     attach( name         = lv_name
@@ -827,40 +900,41 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     " the properties of Factur-X, and the PDF/A extension schema that
     " describes them
-    DATA(lv_fx) = `urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#`.
+    lv_fx = `urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#`.
     add_xmp( |<rdf:Description rdf:about="" xmlns:fx="{ lv_fx }">| &&
              |<fx:DocumentType>INVOICE</fx:DocumentType>| &&
              |<fx:DocumentFileName>{ zabaputil_cl_util_pdf_context=>c_escape_xml( lv_name ) }</fx:DocumentFileName>| &&
              |<fx:Version>1.0</fx:Version>| &&
              |<fx:ConformanceLevel>{ lv_level }</fx:ConformanceLevel>| &&
              |</rdf:Description>| ).
-    DATA(lv_properties) = ``.
-    DATA(lt_property) = VALUE string_table( ( `DocumentFileName:The name of the embedded XML document` )
-                                            ( `DocumentType:The type of the hybrid document in capital letters, e.g. INVOICE or ORDER` )
-                                            ( `Version:The actual version of the standard applying to the embedded XML document` )
-                                            ( `ConformanceLevel:The conformance level of the embedded XML document` ) ).
-    LOOP AT lt_property INTO DATA(lv_property).
-      SPLIT lv_property AT `:` INTO DATA(lv_property_name) DATA(lv_description).
+    lv_properties = ``.
+    CLEAR temp26.
+    INSERT `DocumentFileName:The name of the embedded XML document` INTO TABLE temp26.
+    INSERT `DocumentType:The type of the hybrid document in capital letters, e.g. INVOICE or ORDER` INTO TABLE temp26.
+    INSERT `Version:The actual version of the standard applying to the embedded XML document` INTO TABLE temp26.
+    INSERT `ConformanceLevel:The conformance level of the embedded XML document` INTO TABLE temp26.
+    lt_property = temp26.
+    LOOP AT lt_property INTO lv_property.
+      SPLIT lv_property AT `:` INTO lv_property_name lv_description.
       lv_properties = lv_properties &&
           |<rdf:li rdf:parseType="Resource"><pdfaProperty:name>{ lv_property_name }</pdfaProperty:name>| &&
           |<pdfaProperty:valueType>Text</pdfaProperty:valueType><pdfaProperty:category>external</pdfaProperty:category>| &&
           |<pdfaProperty:description>{ lv_description }</pdfaProperty:description></rdf:li>|.
     ENDLOOP.
-    INSERT |<rdf:li rdf:parseType="Resource">| &&
-           |<pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema>| &&
-           |<pdfaSchema:namespaceURI>{ lv_fx }</pdfaSchema:namespaceURI>| &&
-           |<pdfaSchema:prefix>fx</pdfaSchema:prefix>| &&
-           |<pdfaSchema:property><rdf:Seq>{ lv_properties }</rdf:Seq></pdfaSchema:property>| &&
-           |</rdf:li>| INTO TABLE mt_xmp_schema.
+    temp28 = |<rdf:li rdf:parseType="Resource">| &&
+|<pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema>| &&
+|<pdfaSchema:namespaceURI>{ lv_fx }</pdfaSchema:namespaceURI>| &&
+|<pdfaSchema:prefix>fx</pdfaSchema:prefix>| &&
+|<pdfaSchema:property><rdf:Seq>{ lv_properties }</rdf:Seq></pdfaSchema:property>| &&
+|</rdf:li>|.
+    INSERT temp28 INTO TABLE mt_xmp_schema.
     result = me.
 
   ENDMETHOD.
 
   METHOD import_page.
 
-    result = NEW #( content  = content
-                    page     = page
-                    resource = |P{ lines( mt_import ) + 1 }| ).
+    CREATE OBJECT result EXPORTING content = content page = page resource = |P{ lines( mt_import ) + 1 }|.
     INSERT result INTO TABLE mt_import.
 
   ENDMETHOD.
@@ -888,7 +962,9 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
   METHOD add_xmp.
 
-    INSERT CONV string( val ) INTO TABLE mt_xmp.
+    DATA temp29 LIKE LINE OF mt_xmp.
+    temp29 = val.
+    INSERT temp29 INTO TABLE mt_xmp.
     result = me.
 
   ENDMETHOD.
@@ -900,8 +976,15 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     DATA lv_pdf TYPE string.
 
     " the properties of the document, as the info dictionary has them
-    LOOP AT mt_info ASSIGNING FIELD-SYMBOL(<info>).
-      DATA(lv_text) = zabaputil_cl_util_pdf_context=>c_escape_xml( <info>-text ).
+    FIELD-SYMBOLS <info> LIKE LINE OF mt_info.
+      DATA lv_text TYPE string.
+    DATA lv_id TYPE string.
+    DATA lt_schema LIKE mt_xmp_schema.
+      DATA temp30 LIKE LINE OF lt_schema.
+    DATA temp31 TYPE xstring.
+    DATA lv_description LIKE LINE OF mt_xmp.
+    LOOP AT mt_info ASSIGNING <info>.
+      lv_text = zabaputil_cl_util_pdf_context=>c_escape_xml( <info>-text ).
       CASE <info>-key.
         WHEN `Title`.
           lv_dc = |{ lv_dc }<dc:title><rdf:Alt><rdf:li xml:lang="x-default">{ lv_text }</rdf:li></rdf:Alt></dc:title>|.
@@ -917,8 +1000,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     ENDLOOP.
 
     " what the file claims to be
-    DATA lv_id TYPE string.
-    DATA(lt_schema) = mt_xmp_schema.
+    lt_schema = mt_xmp_schema.
     IF mv_pdfa = abap_true.
       lv_id = |<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">| &&
               |<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>\n|.
@@ -926,18 +1008,20 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     IF mv_pdfua = abap_true.
       lv_id = |{ lv_id }<rdf:Description rdf:about="" xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/">| &&
               |<pdfuaid:part>1</pdfuaid:part></rdf:Description>\n|.
-      INSERT |<rdf:li rdf:parseType="Resource">| &&
-             |<pdfaSchema:schema>PDF/UA Universal Accessibility Schema</pdfaSchema:schema>| &&
-             |<pdfaSchema:namespaceURI>http://www.aiim.org/pdfua/ns/id/</pdfaSchema:namespaceURI>| &&
-             |<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>| &&
-             |<pdfaSchema:property><rdf:Seq><rdf:li rdf:parseType="Resource"><pdfaProperty:name>part</pdfaProperty:name>| &&
-             |<pdfaProperty:valueType>Integer</pdfaProperty:valueType><pdfaProperty:category>internal</pdfaProperty:category>| &&
-             |<pdfaProperty:description>Indicates, which part of ISO 14289 standard is followed</pdfaProperty:description>| &&
-             |</rdf:li></rdf:Seq></pdfaSchema:property>| &&
-             |</rdf:li>| INTO TABLE lt_schema.
+      temp30 = |<rdf:li rdf:parseType="Resource">| &&
+|<pdfaSchema:schema>PDF/UA Universal Accessibility Schema</pdfaSchema:schema>| &&
+|<pdfaSchema:namespaceURI>http://www.aiim.org/pdfua/ns/id/</pdfaSchema:namespaceURI>| &&
+|<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>| &&
+|<pdfaSchema:property><rdf:Seq><rdf:li rdf:parseType="Resource"><pdfaProperty:name>part</pdfaProperty:name>| &&
+|<pdfaProperty:valueType>Integer</pdfaProperty:valueType><pdfaProperty:category>internal</pdfaProperty:category>| &&
+|<pdfaProperty:description>Indicates, which part of ISO 14289 standard is followed</pdfaProperty:description>| &&
+|</rdf:li></rdf:Seq></pdfaSchema:property>| &&
+|</rdf:li>|.
+      INSERT temp30 INTO TABLE lt_schema.
     ENDIF.
 
-    result = |<?xpacket begin="{ zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( `EFBBBF` ) ) }" | &&
+    temp31 = `EFBBBF`.
+    result = |<?xpacket begin="{ zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( temp31 ) }" | &&
              |id="W5M0MpCehiHzreSzNTczkc9d"?>\n| &&
              |<x:xmpmeta xmlns:x="adobe:ns:meta/">\n| &&
              |<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n| &&
@@ -947,7 +1031,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
              |<xmp:CreateDate>{ date }</xmp:CreateDate><xmp:ModifyDate>{ date }</xmp:ModifyDate>{ lv_xmp }</rdf:Description>\n| &&
              |<rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">| &&
              |<pdf:Producer>abap-util</pdf:Producer>{ lv_pdf }</rdf:Description>\n|.
-    LOOP AT mt_xmp INTO DATA(lv_description).
+    LOOP AT mt_xmp INTO lv_description.
       result = |{ result }{ lv_description }\n|.
     ENDLOOP.
     " PDF/A: what is no property of its own schemas is described
@@ -1018,14 +1102,23 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     DATA lv_x TYPE x LENGTH 1.
 
-    DATA(lv_bytes) = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( CONV string( val ) ).
-    DATA(lv_off) = 0.
+    DATA temp32 TYPE string.
+    DATA lv_bytes TYPE xstring.
+    DATA lv_off TYPE i.
+      DATA temp33 TYPE i.
+      DATA lv_code LIKE temp33.
+        DATA temp34 TYPE xstring.
+    temp32 = val.
+    lv_bytes = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( temp32 ).
+    lv_off = 0.
     WHILE lv_off < xstrlen( lv_bytes ).
       lv_x = lv_bytes+lv_off(1).
-      DATA(lv_code) = CONV i( lv_x ).
+      temp33 = lv_x.
+      lv_code = temp33.
       IF ( lv_code >= 48 AND lv_code <= 57 ) OR ( lv_code >= 65 AND lv_code <= 90 )
           OR ( lv_code >= 97 AND lv_code <= 122 ) OR lv_code = 43 OR lv_code = 45 OR lv_code = 46.
-        result = result && zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( CONV xstring( lv_x ) ).
+        temp34 = lv_x.
+        result = result && zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( temp34 ).
       ELSE.
         result = |{ result }#{ lv_x }|.
       ENDIF.
@@ -1039,31 +1132,37 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     DATA lv_names TYPE string.
     DATA lv_files TYPE string.
     DATA lv_date  TYPE string.
+    DATA lv_stamp TYPE string.
+    DATA lt_sorted LIKE mt_attachment.
+    FIELD-SYMBOLS <attachment> LIKE LINE OF lt_sorted.
+      DATA lv_file TYPE i.
+      DATA lv_spec TYPE string.
+      DATA lv_id TYPE i.
 
     IF mt_attachment IS INITIAL.
       RETURN.
     ENDIF.
 
     " the time of the document, in the form of a PDF date
-    DATA(lv_stamp) = |{ zabaputil_cl_util_pdf_context=>time_get_timestamp( ) }|.
+    lv_stamp = |{ zabaputil_cl_util_pdf_context=>time_get_timestamp( ) }|.
     lv_date = |D:{ substring( val = lv_stamp
                               len = 14 ) }Z|.
 
     " the name tree wants its keys in the order of their bytes
-    DATA(lt_sorted) = mt_attachment.
+    lt_sorted = mt_attachment.
     SORT lt_sorted BY name.
-    LOOP AT lt_sorted ASSIGNING FIELD-SYMBOL(<attachment>).
-      DATA(lv_file) = writer->add_stream(
+    LOOP AT lt_sorted ASSIGNING <attachment>.
+      lv_file = writer->add_stream(
           dict    = |/Type /EmbeddedFile /Subtype /{ pdf_name( <attachment>-mime ) } | &&
                     |/Params << /Size { xstrlen( <attachment>-content ) } /ModDate ({ lv_date }) >>|
           content = <attachment>-content ).
-      DATA(lv_spec) = |<< /Type /Filespec /F <{ zabaputil_cl_util_pdf_writer=>hex( <attachment>-name ) }> | &&
+      lv_spec = |<< /Type /Filespec /F <{ zabaputil_cl_util_pdf_writer=>hex( <attachment>-name ) }> | &&
                       |/UF <{ zabaputil_cl_util_pdf_writer=>hex_utf16( <attachment>-name ) }> | &&
                       |/AFRelationship /{ pdf_name( <attachment>-relationship ) }|.
       IF <attachment>-description IS NOT INITIAL.
         lv_spec = |{ lv_spec } /Desc <{ zabaputil_cl_util_pdf_writer=>hex_utf16( <attachment>-description ) }>|.
       ENDIF.
-      DATA(lv_id) = writer->add_object( |{ lv_spec } /EF << /F { lv_file } 0 R /UF { lv_file } 0 R >> >>| ).
+      lv_id = writer->add_object( |{ lv_spec } /EF << /F { lv_file } 0 R /UF { lv_file } 0 R >> >>| ).
       lv_names = |{ lv_names } <{ zabaputil_cl_util_pdf_writer=>hex_utf16( <attachment>-name ) }> { lv_id } 0 R|.
       lv_files = |{ lv_files } { lv_id } 0 R|.
     ENDLOOP.
@@ -1077,9 +1176,26 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     DATA lv_top TYPE f.
 
     " the top of the page in points, the place below it
-    DATA(lo_page) = mt_page[ page ].
+    DATA lo_page LIKE LINE OF mt_page.
+    FIELD-SYMBOLS <temp7> LIKE LINE OF mt_page.
+    DATA temp8 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp35> LIKE LINE OF t_page_id.
+    DATA temp36 LIKE sy-tabix.
+    temp8 = sy-tabix.
+    READ TABLE mt_page INDEX page ASSIGNING <temp7>.
+    sy-tabix = temp8.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    lo_page = <temp7>.
     lv_top = lo_page->height_pt( ) - y * mv_scale.
-    result = |[{ t_page_id[ page ] } 0 R /XYZ 0 { zabaputil_cl_util_pdf_writer=>num( lv_top ) } null]|.
+    temp36 = sy-tabix.
+    READ TABLE t_page_id INDEX page ASSIGNING <temp35>.
+    sy-tabix = temp36.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    result = |[{ <temp35> } 0 R /XYZ 0 { zabaputil_cl_util_pdf_writer=>num( lv_top ) } null]|.
 
   ENDMETHOD.
 
@@ -1090,10 +1206,24 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     DATA lv_on   TYPE i.
     DATA lv_id   TYPE i.
     DATA lv_dict TYPE string.
+    DATA lt_field TYPE zabaputil_cl_util_pdf_page=>ty_t_field.
+      DATA lv_helv TYPE i.
+      DATA lv_zadb TYPE i.
+    DATA lo_helvetica TYPE REF TO zabaputil_cl_util_pdf_font_std.
+    DATA lv_resources TYPE string.
+    FIELD-SYMBOLS <field> LIKE LINE OF lt_field.
+      DATA lv_box TYPE string.
+      DATA lv_frame TYPE string.
+        DATA lv_baseline TYPE zabaputil_cl_util_pdf_page=>ty_s_field-height.
+        DATA lv_w LIKE <field>-width.
+        DATA lv_h LIKE <field>-height.
+        DATA temp37 TYPE string.
+        DATA lv_state LIKE temp37.
+      DATA temp38 LIKE LINE OF t_field.
 
     CLEAR result.
 
-    DATA(lt_field) = page->fields( ).
+    lt_field = page->fields( ).
     IF lt_field IS INITIAL.
       RETURN.
     ENDIF.
@@ -1101,25 +1231,24 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     " the fonts of the appearances and of what a viewer types: Helvetica
     " and the check mark of ZapfDingbats
     IF fonts IS INITIAL.
-      DATA(lv_helv) = writer->add_object( `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>` ).
-      DATA(lv_zadb) = writer->add_object( `<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>` ).
+      lv_helv = writer->add_object( `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>` ).
+      lv_zadb = writer->add_object( `<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>` ).
       fonts = | /Helv { lv_helv } 0 R /ZaDb { lv_zadb } 0 R|.
     ENDIF.
-    DATA(lo_helvetica) = NEW zabaputil_cl_util_pdf_font_std( name     = `Helvetica`
-                                                        resource = `Helv` ).
-    DATA(lv_resources) = |/Resources << /Font <<{ fonts } >> >>|.
+    CREATE OBJECT lo_helvetica TYPE zabaputil_cl_util_pdf_font_std EXPORTING name = `Helvetica` resource = `Helv`.
+    lv_resources = |/Resources << /Font <<{ fonts } >> >>|.
 
-    LOOP AT lt_field ASSIGNING FIELD-SYMBOL(<field>).
-      DATA(lv_box) = |/BBox [0 0 { zabaputil_cl_util_pdf_writer=>num( <field>-width ) } { zabaputil_cl_util_pdf_writer=>num( <field>-height ) }]|.
+    LOOP AT lt_field ASSIGNING <field>.
+      lv_box = |/BBox [0 0 { zabaputil_cl_util_pdf_writer=>num( <field>-width ) } { zabaputil_cl_util_pdf_writer=>num( <field>-height ) }]|.
       " a thin grey frame inside the area
-      DATA(lv_frame) = |q 0.5 G 0.5 w 0.25 0.25 { zabaputil_cl_util_pdf_writer=>num( <field>-width - 1 / 2 ) } | &&
+      lv_frame = |q 0.5 G 0.5 w 0.25 0.25 { zabaputil_cl_util_pdf_writer=>num( <field>-width - 1 / 2 ) } | &&
                        |{ zabaputil_cl_util_pdf_writer=>num( <field>-height - 1 / 2 ) } re S Q|.
       lv_dict = |<< /Type /Annot /Subtype /Widget /F 4 /Rect [{ <field>-rect }] | &&
                 |/T <{ zabaputil_cl_util_pdf_writer=>hex_utf16( <field>-name ) }> |.
       IF <field>-kind = `T`.
         " the value as the viewer shows it: one line, 2 points in, centred
         " in the height
-        DATA(lv_baseline) = ( <field>-height - <field>-size ) / 2 + <field>-size / 5.
+        lv_baseline = ( <field>-height - <field>-size ) / 2 + <field>-size / 5.
         lv_ap = writer->add_stream(
             dict    = |/Type /XObject /Subtype /Form { lv_box } { lv_resources }|
             content = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string(
@@ -1132,8 +1261,8 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       ELSE.
         " two appearances: the frame with a check mark, drawn - no font a
         " viewer might not have - and the frame alone
-        DATA(lv_w) = <field>-width.
-        DATA(lv_h) = <field>-height.
+        lv_w = <field>-width.
+        lv_h = <field>-height.
         lv_on = writer->add_stream(
             dict    = |/Type /XObject /Subtype /Form { lv_box }|
             content = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string(
@@ -1143,24 +1272,64 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                           |{ zabaputil_cl_util_pdf_writer=>num( lv_w * 8 / 10 ) } { zabaputil_cl_util_pdf_writer=>num( lv_h * 8 / 10 ) } l S Q| ) ).
         lv_off = writer->add_stream( dict    = |/Type /XObject /Subtype /Form { lv_box }|
                                      content = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( lv_frame ) ).
-        DATA(lv_state) = COND string( WHEN <field>-checked = abap_true THEN `/Yes` ELSE `/Off` ).
+        IF <field>-checked = abap_true.
+          temp37 = `/Yes`.
+        ELSE.
+          temp37 = `/Off`.
+        ENDIF.
+        lv_state = temp37.
         lv_dict = |{ lv_dict }/FT /Btn /V { lv_state } /AS { lv_state } /DA (/ZaDb 0 Tf 0 g) | &&
                   |/MK << /CA (4) /BC [0.5] >> /AP << /N << /Yes { lv_on } 0 R /Off { lv_off } 0 R >> >> >>|.
       ENDIF.
       lv_id = writer->add_object( lv_dict ).
       result = |{ result } { lv_id } 0 R|.
-      INSERT | { lv_id } 0 R| INTO TABLE t_field.
+      temp38 = | { lv_id } 0 R|.
+      INSERT temp38 INTO TABLE t_field.
     ENDLOOP.
 
   ENDMETHOD.
 
   METHOD write_outline.
 
-    DATA lt_id     TYPE STANDARD TABLE OF i WITH EMPTY KEY.
-    DATA lt_parent TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+    TYPES temp8 TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+DATA lt_id     TYPE temp8.
+    TYPES temp9 TYPE STANDARD TABLE OF i WITH DEFAULT KEY.
+DATA lt_parent TYPE temp9.
     DATA lv_index  TYPE i.
     DATA lv_other  TYPE i.
     DATA lv_dict   TYPE string.
+    FIELD-SYMBOLS <bookmark> LIKE LINE OF mt_bookmark.
+      DATA lv_parent TYPE i.
+        FIELD-SYMBOLS <temp39> LIKE LINE OF mt_bookmark.
+        DATA temp40 LIKE sy-tabix.
+      DATA lv_parent_index LIKE LINE OF lt_parent.
+      FIELD-SYMBOLS <temp9> LIKE LINE OF lt_parent.
+      DATA temp10 LIKE sy-tabix.
+      DATA temp41 TYPE i.
+        FIELD-SYMBOLS <temp11> LIKE LINE OF lt_id.
+        DATA temp12 LIKE sy-tabix.
+      DATA lv_prev TYPE i.
+      DATA lv_next TYPE i.
+      DATA lv_first TYPE i.
+      DATA lv_last TYPE i.
+      DATA lv_count TYPE i.
+      DATA lv_of LIKE LINE OF lt_parent.
+        FIELD-SYMBOLS <temp42> LIKE LINE OF mt_bookmark.
+        DATA temp43 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp44> LIKE LINE OF lt_id.
+        DATA temp45 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp46> LIKE LINE OF lt_id.
+        DATA temp47 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp48> LIKE LINE OF lt_id.
+        DATA temp49 LIKE sy-tabix.
+        FIELD-SYMBOLS <temp13> LIKE LINE OF lt_id.
+        DATA temp14 LIKE sy-tabix.
+      FIELD-SYMBOLS <temp50> LIKE LINE OF lt_id.
+      DATA temp51 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp52> LIKE LINE OF lt_id.
+    DATA temp53 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp15> LIKE LINE OF lt_id.
+    DATA temp16 LIKE sy-tabix.
 
     IF mt_bookmark IS INITIAL.
       RETURN.
@@ -1169,13 +1338,19 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     " the outline and every entry an object; the parent of an entry is
     " the last entry before it one level higher
     result = writer->reserve( ).
-    LOOP AT mt_bookmark ASSIGNING FIELD-SYMBOL(<bookmark>).
+    LOOP AT mt_bookmark ASSIGNING <bookmark>.
       lv_index = sy-tabix.
       INSERT writer->reserve( ) INTO TABLE lt_id.
-      DATA(lv_parent) = 0.
+      lv_parent = 0.
       lv_other = lv_index - 1.
       WHILE lv_other >= 1.
-        IF mt_bookmark[ lv_other ]-level < <bookmark>-level.
+        temp40 = sy-tabix.
+        READ TABLE mt_bookmark INDEX lv_other ASSIGNING <temp39>.
+        sy-tabix = temp40.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        IF <temp39>-level < <bookmark>-level.
           lv_parent = lv_other.
           EXIT.
         ENDIF.
@@ -1186,17 +1361,34 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     LOOP AT mt_bookmark ASSIGNING <bookmark>.
       lv_index = sy-tabix.
-      DATA(lv_parent_index) = lt_parent[ lv_index ].
+      temp10 = sy-tabix.
+      READ TABLE lt_parent INDEX lv_index ASSIGNING <temp9>.
+      sy-tabix = temp10.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_parent_index = <temp9>.
+      IF lv_parent_index = 0.
+        temp41 = result.
+      ELSE.
+        temp12 = sy-tabix.
+        READ TABLE lt_id INDEX lv_parent_index ASSIGNING <temp11>.
+        sy-tabix = temp12.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        temp41 = <temp11>.
+      ENDIF.
       lv_dict = |<< /Title <{ zabaputil_cl_util_pdf_writer=>hex_utf16( <bookmark>-title ) }> | &&
-                |/Parent { COND i( WHEN lv_parent_index = 0 THEN result ELSE lt_id[ lv_parent_index ] ) } 0 R|.
+                |/Parent { temp41 } 0 R|.
 
       " the siblings: the entries of the same parent
-      DATA(lv_prev) = 0.
-      DATA(lv_next) = 0.
-      DATA(lv_first) = 0.
-      DATA(lv_last) = 0.
-      DATA(lv_count) = 0.
-      LOOP AT lt_parent INTO DATA(lv_of) .
+      lv_prev = 0.
+      lv_next = 0.
+      lv_first = 0.
+      lv_last = 0.
+      lv_count = 0.
+      LOOP AT lt_parent INTO lv_of .
         lv_other = sy-tabix.
         IF lv_of = lv_parent_index AND lv_other < lv_index.
           lv_prev = lv_other.
@@ -1218,7 +1410,13 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         IF lv_other > lines( mt_bookmark ).
           EXIT.
         ENDIF.
-        IF mt_bookmark[ lv_other ]-level <= <bookmark>-level.
+        temp43 = sy-tabix.
+        READ TABLE mt_bookmark INDEX lv_other ASSIGNING <temp42>.
+        sy-tabix = temp43.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        IF <temp42>-level <= <bookmark>-level.
           EXIT.
         ENDIF.
         lv_count = lv_count + 1.
@@ -1226,18 +1424,48 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       ENDDO.
 
       IF lv_prev > 0.
-        lv_dict = |{ lv_dict } /Prev { lt_id[ lv_prev ] } 0 R|.
+        temp45 = sy-tabix.
+        READ TABLE lt_id INDEX lv_prev ASSIGNING <temp44>.
+        sy-tabix = temp45.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_dict = |{ lv_dict } /Prev { <temp44> } 0 R|.
       ENDIF.
       IF lv_next > 0.
-        lv_dict = |{ lv_dict } /Next { lt_id[ lv_next ] } 0 R|.
+        temp47 = sy-tabix.
+        READ TABLE lt_id INDEX lv_next ASSIGNING <temp46>.
+        sy-tabix = temp47.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_dict = |{ lv_dict } /Next { <temp46> } 0 R|.
       ENDIF.
       IF lv_first > 0.
-        lv_dict = |{ lv_dict } /First { lt_id[ lv_first ] } 0 R /Last { lt_id[ lv_last ] } 0 R /Count { lv_count }|.
+        temp49 = sy-tabix.
+        READ TABLE lt_id INDEX lv_first ASSIGNING <temp48>.
+        sy-tabix = temp49.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        temp14 = sy-tabix.
+        READ TABLE lt_id INDEX lv_last ASSIGNING <temp13>.
+        sy-tabix = temp14.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_dict = |{ lv_dict } /First { <temp48> } 0 R /Last { <temp13> } 0 R /Count { lv_count }|.
       ENDIF.
       lv_dict = |{ lv_dict } /Dest { destination( page      = <bookmark>-page
                                                   y         = <bookmark>-y
                                                   t_page_id = t_page_id ) } >>|.
-      writer->set_object( id  = lt_id[ lv_index ]
+      temp51 = sy-tabix.
+      READ TABLE lt_id INDEX lv_index ASSIGNING <temp50>.
+      sy-tabix = temp51.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      writer->set_object( id  = <temp50>
                           val = lv_dict ).
     ENDLOOP.
 
@@ -1251,8 +1479,20 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         lv_last = sy-tabix.
       ENDIF.
     ENDLOOP.
+    temp53 = sy-tabix.
+    READ TABLE lt_id INDEX lv_first ASSIGNING <temp52>.
+    sy-tabix = temp53.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    temp16 = sy-tabix.
+    READ TABLE lt_id INDEX lv_last ASSIGNING <temp15>.
+    sy-tabix = temp16.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     writer->set_object( id  = result
-                        val = |<< /Type /Outlines /First { lt_id[ lv_first ] } 0 R /Last { lt_id[ lv_last ] } 0 R | &&
+                        val = |<< /Type /Outlines /First { <temp52> } 0 R /Last { <temp15> } 0 R | &&
                               |/Count { lines( mt_bookmark ) } >>| ).
 
   ENDMETHOD.
@@ -1302,6 +1542,79 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     DATA lv_info    TYPE string.
     DATA lv_info_id TYPE i.
     DATA lv_id      TYPE i.
+      DATA temp54 TYPE string.
+      DATA lv_standard LIKE temp54.
+      DATA lo_std TYPE REF TO zabaputil_cl_util_pdf_font_std.
+      FIELD-SYMBOLS <std> LIKE LINE OF mt_font.
+      DATA lo_field_page LIKE LINE OF mt_page.
+      DATA lt_missing TYPE string_table.
+      DATA temp55 LIKE sy-subrc.
+      DATA temp56 LIKE sy-tabix.
+    DATA lo_writer TYPE REF TO zabaputil_cl_util_pdf_writer.
+    DATA lv_crypt_id TYPE i.
+    DATA lv_crypt_file_id TYPE string.
+    DATA lo_crypt TYPE REF TO zabaputil_cl_util_pdf_crypt.
+    FIELD-SYMBOLS <font> LIKE LINE OF mt_font.
+    DATA lo_image LIKE LINE OF mt_image.
+    DATA lo_import LIKE LINE OF mt_import.
+    DATA lt_alpha TYPE string_table.
+    DATA lv_states TYPE string.
+    DATA lo_alpha_page LIKE LINE OF mt_page.
+      DATA temp57 TYPE string_table.
+      DATA lv_alpha LIKE LINE OF temp57.
+        DATA temp58 LIKE sy-subrc.
+        DATA temp59 LIKE sy-tabix.
+      DATA lv_state TYPE string.
+      DATA lv_ca TYPE string.
+      DATA lv_stroke_ca TYPE string.
+    DATA lv_resources TYPE i.
+    DATA lv_pages TYPE i.
+    DATA lv_field_fonts TYPE string.
+    DATA lt_field_id TYPE string_table.
+    DATA lt_page_id TYPE string_table.
+    DATA lv_reserve TYPE abap_bool.
+    DATA temp1 TYPE xsdboolean.
+    DATA lo_goto_page LIKE LINE OF mt_page.
+        DATA temp60 LIKE LINE OF lt_page_id.
+    DATA lt_struct_page TYPE zabaputil_cl_util_pdf_struct=>ty_t_page.
+    DATA lv_struct_key TYPE i.
+    DATA lo_page LIKE LINE OF mt_page.
+      DATA lv_page_index LIKE sy-tabix.
+      DATA lv_content TYPE i.
+      DATA lt_link_element TYPE zabaputil_cl_util_pdf_page=>ty_t_element.
+      DATA temp61 TYPE string_table.
+      DATA lv_annotation LIKE LINE OF temp61.
+        DATA lv_annotation_index LIKE sy-tabix.
+          FIELD-SYMBOLS <temp62> LIKE LINE OF lt_link_element.
+          DATA temp63 LIKE sy-tabix.
+      DATA lv_field_refs TYPE string.
+        DATA lv_signature TYPE i.
+        DATA lv_signature_field TYPE i.
+        DATA lv_signature_tagged TYPE string.
+        DATA temp64 LIKE LINE OF lt_field_id.
+      DATA temp65 TYPE zabaputil_cl_util_pdf_page=>ty_t_goto.
+      DATA ls_goto LIKE LINE OF temp65.
+        DATA lv_goto_tagged TYPE string.
+        DATA temp66 TYPE string.
+      DATA lv_page_object TYPE string.
+        FIELD-SYMBOLS <temp67> LIKE LINE OF lt_page_id.
+        DATA temp68 LIKE sy-tabix.
+      DATA temp69 TYPE zabaputil_cl_util_pdf_struct=>ty_s_page.
+    DATA lv_catalog_extra TYPE string.
+    DATA lv_outline TYPE i.
+      DATA temp70 TYPE string.
+      DATA lv_sig_flags LIKE temp70.
+    DATA lv_struct TYPE i.
+    DATA lv_date TYPE string.
+    DATA lv_pdf_date TYPE string.
+    DATA lv_file_id TYPE string.
+      DATA lv_stamp TYPE string.
+      DATA lv_metadata TYPE i.
+        DATA lv_profile TYPE i.
+        DATA lv_intent TYPE i.
+      DATA lv_signature_info TYPE string.
+    DATA lv_catalog TYPE i.
+    FIELD-SYMBOLS <info> LIKE LINE OF mt_info.
 
     IF mt_page IS INITIAL.
       add_page( ).
@@ -1309,9 +1622,13 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     " PDF/A and PDF/UA embed every font: a standard font is a reason to stop
     IF mv_pdfa = abap_true OR mv_pdfua = abap_true.
-      DATA(lv_standard) = COND string( WHEN mv_pdfa = abap_true THEN `PDF/A` ELSE `PDF/UA` ).
-      DATA lo_std TYPE REF TO zabaputil_cl_util_pdf_font_std.
-      LOOP AT mt_font ASSIGNING FIELD-SYMBOL(<std>).
+      IF mv_pdfa = abap_true.
+        temp54 = `PDF/A`.
+      ELSE.
+        temp54 = `PDF/UA`.
+      ENDIF.
+      lv_standard = temp54.
+      LOOP AT mt_font ASSIGNING <std>.
         TRY.
             lo_std ?= <std>-font.
             RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
@@ -1321,7 +1638,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         ENDTRY.
       ENDLOOP.
       " the appearance of a text field is in Helvetica
-      LOOP AT mt_page INTO DATA(lo_field_page).
+      LOOP AT mt_page INTO lo_field_page.
         IF lo_field_page->fields( ) IS NOT INITIAL.
           RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
             EXPORTING
@@ -1329,7 +1646,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         ENDIF.
       ENDLOOP.
       " nor does it show the missing glyph
-      DATA(lt_missing) = missing_chars( ).
+      lt_missing = missing_chars( ).
       IF lt_missing IS NOT INITIAL.
         RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
           EXPORTING
@@ -1339,7 +1656,11 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     ENDIF.
     " PDF/UA: a viewer shows the title, a screen reader needs the language
     IF mv_pdfua = abap_true.
-      IF NOT line_exists( mt_info[ key = `Title` ] ).
+      temp56 = sy-tabix.
+      READ TABLE mt_info WITH KEY key = `Title` TRANSPORTING NO FIELDS.
+      temp55 = sy-subrc.
+      sy-tabix = temp56.
+      IF NOT temp55 = 0.
         RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
           EXPORTING
             val = `PDF/UA: the document needs a title - set_info( )`.
@@ -1351,14 +1672,11 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       ENDIF.
     ENDIF.
 
-    DATA(lo_writer) = NEW zabaputil_cl_util_pdf_writer( mv_compress ).
+    CREATE OBJECT lo_writer TYPE zabaputil_cl_util_pdf_writer EXPORTING COMPRESS = mv_compress.
     " written once more, the annotations get other numbers
     mo_struct->reset_annotations( ).
 
     " encrypted: the identifier first, the key depends on it
-    DATA lv_crypt_id TYPE i.
-    DATA lv_crypt_file_id TYPE string.
-    DATA lo_crypt TYPE REF TO zabaputil_cl_util_pdf_crypt.
     IF mv_owner IS NOT INITIAL.
       IF mv_pdfa = abap_true.
         RAISE EXCEPTION TYPE zabaputil_cx_util_pdf_error
@@ -1372,41 +1690,41 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
             val = `PDF: a file is signed or encrypted, not both`.
       ENDIF.
       lv_crypt_file_id = to_upper( zabaputil_cl_util_pdf_context=>uuid_get_c32( ) ).
-      lo_crypt = NEW #( user        = mv_user
-                        owner       = mv_owner
-                        permissions = mv_permission
-                        id          = lv_crypt_file_id ).
+      CREATE OBJECT lo_crypt EXPORTING user = mv_user owner = mv_owner permissions = mv_permission id = lv_crypt_file_id.
       lv_crypt_id = lo_writer->reserve( ).
       lo_writer->set_crypt( crypt = lo_crypt
                             id    = lv_crypt_id ).
     ENDIF.
 
     " every page shares one resource dictionary with all fonts and images
-    LOOP AT mt_font ASSIGNING FIELD-SYMBOL(<font>).
+    LOOP AT mt_font ASSIGNING <font>.
       lv_id = <font>-font->write( lo_writer ).
       lv_fonts = lv_fonts && | /{ <font>-font->resource( ) } { lv_id } 0 R|.
     ENDLOOP.
-    LOOP AT mt_image INTO DATA(lo_image).
+    LOOP AT mt_image INTO lo_image.
       lv_id = lo_image->write( lo_writer ).
       lv_images = lv_images && | /{ lo_image->resource( ) } { lv_id } 0 R|.
     ENDLOOP.
     " the pages of other files, as forms
-    LOOP AT mt_import INTO DATA(lo_import).
+    LOOP AT mt_import INTO lo_import.
       lv_id = lo_import->write( lo_writer ).
       lv_images = lv_images && | /{ lo_import->resource( ) } { lv_id } 0 R|.
     ENDLOOP.
     " the transparencies of all pages, a graphics state each
-    DATA lt_alpha TYPE string_table.
-    DATA lv_states TYPE string.
-    LOOP AT mt_page INTO DATA(lo_alpha_page).
-      LOOP AT lo_alpha_page->alphas( ) INTO DATA(lv_alpha).
-        IF NOT line_exists( lt_alpha[ table_line = lv_alpha ] ).
+    LOOP AT mt_page INTO lo_alpha_page.
+      temp57 = lo_alpha_page->alphas( ).
+      LOOP AT temp57 INTO lv_alpha.
+        temp59 = sy-tabix.
+        READ TABLE lt_alpha WITH KEY table_line = lv_alpha TRANSPORTING NO FIELDS.
+        temp58 = sy-subrc.
+        sy-tabix = temp59.
+        IF NOT temp58 = 0.
           INSERT lv_alpha INTO TABLE lt_alpha.
         ENDIF.
       ENDLOOP.
     ENDLOOP.
     LOOP AT lt_alpha INTO lv_alpha.
-      SPLIT lv_alpha AT ` ` INTO DATA(lv_state) DATA(lv_ca) DATA(lv_stroke_ca).
+      SPLIT lv_alpha AT ` ` INTO lv_state lv_ca lv_stroke_ca.
       lv_id = lo_writer->add_object( |<< /Type /ExtGState /ca { lv_ca } /CA { lv_stroke_ca } >>| ).
       lv_states = lv_states && | /{ lv_state } { lv_id } 0 R|.
     ENDLOOP.
@@ -1414,43 +1732,42 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       lv_states = | /ExtGState <<{ lv_states } >>|.
     ENDIF.
 
-    DATA(lv_resources) = lo_writer->add_object(
+    lv_resources = lo_writer->add_object(
         |<< /ProcSet [/PDF /Text /ImageB /ImageC /ImageI] /Font <<{ lv_fonts } >> /XObject <<{ lv_images } >>{ lv_states } >>| ).
 
-    DATA(lv_pages) = lo_writer->reserve( ).
-    DATA lv_field_fonts TYPE string.
-    DATA lt_field_id    TYPE string_table.
+    lv_pages = lo_writer->reserve( ).
 
     " links into the document and bookmarks need the numbers of the page
     " objects before the pages are written
-    DATA lt_page_id TYPE string_table.
-    DATA(lv_reserve) = xsdbool( mt_bookmark IS NOT INITIAL ).
-    LOOP AT mt_page INTO DATA(lo_goto_page).
+    temp1 = boolc( mt_bookmark IS NOT INITIAL ).
+    lv_reserve = temp1.
+    LOOP AT mt_page INTO lo_goto_page.
       IF lo_goto_page->gotos( ) IS NOT INITIAL.
         lv_reserve = abap_true.
       ENDIF.
     ENDLOOP.
     IF lv_reserve = abap_true.
       LOOP AT mt_page INTO lo_goto_page.
-        INSERT |{ lo_writer->reserve( ) }| INTO TABLE lt_page_id.
+        temp60 = |{ lo_writer->reserve( ) }|.
+        INSERT temp60 INTO TABLE lt_page_id.
       ENDLOOP.
     ENDIF.
 
     " tagged: the pages for the structure tree; the annotations are
     " numbered behind the pages in its parent tree
-    DATA lt_struct_page TYPE zabaputil_cl_util_pdf_struct=>ty_t_page.
-    DATA(lv_struct_key) = lines( mt_page ).
+    lv_struct_key = lines( mt_page ).
 
-    LOOP AT mt_page INTO DATA(lo_page).
-      DATA(lv_page_index) = sy-tabix.
+    LOOP AT mt_page INTO lo_page.
+      lv_page_index = sy-tabix.
 
-      DATA(lv_content) = lo_writer->add_stream(
+      lv_content = lo_writer->add_stream(
           zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( lo_page->content( ) ) ).
 
       CLEAR lv_annots.
-      DATA(lt_link_element) = lo_page->annotation_elements( ).
-      LOOP AT lo_page->annotations( ) INTO DATA(lv_annotation).
-        DATA(lv_annotation_index) = sy-tabix.
+      lt_link_element = lo_page->annotation_elements( ).
+      temp61 = lo_page->annotations( ).
+      LOOP AT temp61 INTO lv_annotation.
+        lv_annotation_index = sy-tabix.
         " PDF/A: an annotation is printed
         IF mv_pdfa = abap_true.
           lv_annotation = replace( val  = lv_annotation
@@ -1466,7 +1783,13 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         lv_id = lo_writer->add_object( lv_annotation ).
         lv_annots = lv_annots && | { lv_id } 0 R|.
         IF lv_annotation_index <= lines( lt_link_element ).
-          mo_struct->annotation( id     = lt_link_element[ lv_annotation_index ]
+          temp63 = sy-tabix.
+          READ TABLE lt_link_element INDEX lv_annotation_index ASSIGNING <temp62>.
+          sy-tabix = temp63.
+          IF sy-subrc <> 0.
+            ASSERT 1 = 0.
+          ENDIF.
+          mo_struct->annotation( id     = <temp62>
                                  page   = lo_page
                                  object = lv_id
                                  key    = lv_struct_key ).
@@ -1476,16 +1799,16 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       " the fields of a fillable form: widgets with their appearance
       write_fields( EXPORTING writer  = lo_writer
                               page    = lo_page
-                    IMPORTING result  = DATA(lv_field_refs)
+                    IMPORTING result  = lv_field_refs
                     CHANGING  fonts   = lv_field_fonts
                               t_field = lt_field_id ).
       lv_annots = lv_annots && lv_field_refs.
       " the field of the signature: on the first page, without a size -
       " nobody sees it, a viewer lists it
       IF ms_signature-signer IS BOUND AND lv_page_index = 1.
-        DATA(lv_signature) = lo_writer->reserve( ).
-        DATA(lv_signature_field) = lo_writer->reserve( ).
-        DATA(lv_signature_tagged) = ``.
+        lv_signature = lo_writer->reserve( ).
+        lv_signature_field = lo_writer->reserve( ).
+        lv_signature_tagged = ``.
         IF mv_pdfua = abap_true.
           lv_signature_tagged = | /StructParent { lv_struct_key }|.
         ENDIF.
@@ -1505,18 +1828,25 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                                  key    = lv_struct_key ).
           lv_struct_key = lv_struct_key + 1.
         ENDIF.
-        INSERT | { lv_signature_field } 0 R| INTO TABLE lt_field_id.
+        temp64 = | { lv_signature_field } 0 R|.
+        INSERT temp64 INTO TABLE lt_field_id.
       ENDIF.
-      LOOP AT lo_page->gotos( ) INTO DATA(ls_goto).
+      temp65 = lo_page->gotos( ).
+      LOOP AT temp65 INTO ls_goto.
         IF ls_goto-page < 1 OR ls_goto-page > lines( mt_page ).
           CONTINUE.
         ENDIF.
-        DATA(lv_goto_tagged) = ``.
+        lv_goto_tagged = ``.
         IF ls_goto-element > 0.
           lv_goto_tagged = | /StructParent { lv_struct_key } /Contents <{
                            zabaputil_cl_util_pdf_writer=>hex_utf16( |Page { ls_goto-page }| ) }>|.
         ENDIF.
-        lv_id = lo_writer->add_object( |<< /Type /Annot /Subtype /Link{ COND #( WHEN mv_pdfa = abap_true THEN ` /F 4` ) } | &&
+        IF mv_pdfa = abap_true.
+          temp66 = ` /F 4`.
+        ELSE.
+          CLEAR temp66.
+        ENDIF.
+        lv_id = lo_writer->add_object( |<< /Type /Annot /Subtype /Link{ temp66 } | &&
                                        |/Rect [{ ls_goto-rect }] /Border [0 0 0]{ lv_goto_tagged } | &&
                                        |/Dest { destination( page      = ls_goto-page
                                                              y         = ls_goto-y
@@ -1542,27 +1872,35 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
         lv_annots = |{ lv_annots } /StructParents { lv_page_index - 1 }|.
       ENDIF.
 
-      DATA(lv_page_object) = |<< /Type /Page /Parent { lv_pages } 0 R | &&
+      lv_page_object = |<< /Type /Page /Parent { lv_pages } 0 R | &&
           |/MediaBox [0 0 { zabaputil_cl_util_pdf_writer=>num( lo_page->width_pt( ) ) } | &&
           |{ zabaputil_cl_util_pdf_writer=>num( lo_page->height_pt( ) ) }] | &&
           |/Resources { lv_resources } 0 R /Contents { lv_content } 0 R{ lv_annots } >>|.
       IF lv_reserve = abap_true.
-        lv_id = lt_page_id[ lv_page_index ].
+        temp68 = sy-tabix.
+        READ TABLE lt_page_id INDEX lv_page_index ASSIGNING <temp67>.
+        sy-tabix = temp68.
+        IF sy-subrc <> 0.
+          ASSERT 1 = 0.
+        ENDIF.
+        lv_id = <temp67>.
         lo_writer->set_object( id  = lv_id
                                val = lv_page_object ).
       ELSE.
         lv_id = lo_writer->add_object( lv_page_object ).
       ENDIF.
       lv_kids = lv_kids && | { lv_id } 0 R|.
-      INSERT VALUE #( page = lo_page
-                      id   = lv_id ) INTO TABLE lt_struct_page.
+      CLEAR temp69.
+      temp69-page = lo_page.
+      temp69-id = lv_id.
+      INSERT temp69 INTO TABLE lt_struct_page.
 
     ENDLOOP.
     lo_writer->set_object( id  = lv_pages
                            val = |<< /Type /Pages /Kids [{ lv_kids } ] /Count { lines( mt_page ) } >>| ).
 
-    DATA(lv_catalog_extra) = ``.
-    DATA(lv_outline) = write_outline( writer    = lo_writer
+    lv_catalog_extra = ``.
+    lv_outline = write_outline( writer    = lo_writer
                                       t_page_id = lt_page_id ).
     IF lv_outline > 0.
       lv_catalog_extra = | /Outlines { lv_outline } 0 R /PageMode /UseOutlines|.
@@ -1571,7 +1909,12 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     IF lt_field_id IS NOT INITIAL.
       " a signature: a viewer is told that there is one, and to add to
       " the file instead of writing it anew
-      DATA(lv_sig_flags) = COND string( WHEN ms_signature-signer IS BOUND THEN ` /SigFlags 3` ).
+      IF ms_signature-signer IS BOUND.
+        temp70 = ` /SigFlags 3`.
+      ELSE.
+        CLEAR temp70.
+      ENDIF.
+      lv_sig_flags = temp70.
       IF lv_field_fonts IS INITIAL.
         lv_catalog_extra = |{ lv_catalog_extra } /AcroForm << /Fields [{ concat_lines_of( lt_field_id ) } ]{ lv_sig_flags } >>|.
       ELSE.
@@ -1584,7 +1927,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
       lv_catalog_extra = |{ lv_catalog_extra } /Lang <{ zabaputil_cl_util_pdf_writer=>hex( mv_language ) }>|.
     ENDIF.
     " tagged: the structure tree, and the title where a viewer shows the file name
-    DATA(lv_struct) = mo_struct->write( writer = lo_writer
+    lv_struct = mo_struct->write( writer = lo_writer
                                         t_page = lt_struct_page ).
     IF lv_struct > 0.
       lv_catalog_extra = |{ lv_catalog_extra } /MarkInfo << /Marked true >> /StructTreeRoot { lv_struct } 0 R | &&
@@ -1593,24 +1936,21 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
 
     " PDF/A and PDF/UA: the metadata and the time; PDF/A: the colours of
     " the device as sRGB
-    DATA lv_date     TYPE string.
-    DATA lv_pdf_date TYPE string.
-    DATA lv_file_id  TYPE string.
     IF mv_pdfa = abap_true OR mv_pdfua = abap_true OR ms_signature-signer IS BOUND.
-      DATA(lv_stamp) = |{ zabaputil_cl_util_pdf_context=>time_get_timestamp( ) }|.
+      lv_stamp = |{ zabaputil_cl_util_pdf_context=>time_get_timestamp( ) }|.
       lv_date = |{ lv_stamp(4) }-{ lv_stamp+4(2) }-{ lv_stamp+6(2) }T{ lv_stamp+8(2) }:{ lv_stamp+10(2) }:{ lv_stamp+12(2) }+00:00|.
       lv_pdf_date = |D:{ lv_stamp(14) }+00'00'|.
     ENDIF.
     IF mv_pdfa = abap_true OR mv_pdfua = abap_true.
-      DATA(lv_metadata) = lo_writer->add_stream(
+      lv_metadata = lo_writer->add_stream(
           dict     = `/Type /Metadata /Subtype /XML`
           content  = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( xmp( lv_date ) )
           compress = abap_false ).
       lv_catalog_extra = |{ lv_catalog_extra } /Metadata { lv_metadata } 0 R|.
       IF mv_pdfa = abap_true.
-        DATA(lv_profile) = lo_writer->add_stream( dict    = `/N 3`
+        lv_profile = lo_writer->add_stream( dict    = `/N 3`
                                                   content = srgb_profile( ) ).
-        DATA(lv_intent) = lo_writer->add_object(
+        lv_intent = lo_writer->add_object(
             |<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) | &&
             |/Info (sRGB IEC61966-2.1) /DestOutputProfile { lv_profile } 0 R >>| ).
         lv_catalog_extra = |{ lv_catalog_extra } /OutputIntents [{ lv_intent } 0 R]|.
@@ -1622,7 +1962,7 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
     " the signature: what it is, when and why - and room for it, zeros
     " until sign( ) has the bytes around them
     IF ms_signature-signer IS BOUND.
-      DATA(lv_signature_info) = ``.
+      lv_signature_info = ``.
       IF ms_signature-name IS NOT INITIAL.
         lv_signature_info = | /Name <{ zabaputil_cl_util_pdf_writer=>hex_utf16( ms_signature-name ) }>|.
       ENDIF.
@@ -1643,10 +1983,10 @@ CLASS zabaputil_cl_util_pdf IMPLEMENTATION.
                 |/M ({ lv_pdf_date }){ lv_signature_info } >>| ).
     ENDIF.
 
-    DATA(lv_catalog) = lo_writer->add_object( |<< /Type /Catalog /Pages { lv_pages } 0 R{ lv_catalog_extra } >>| ).
+    lv_catalog = lo_writer->add_object( |<< /Type /Catalog /Pages { lv_pages } 0 R{ lv_catalog_extra } >>| ).
 
     " text strings in UTF-16: a title is not limited to one code page
-    LOOP AT mt_info ASSIGNING FIELD-SYMBOL(<info>).
+    LOOP AT mt_info ASSIGNING <info>.
       lv_info = lv_info && | /{ <info>-key } <{ zabaputil_cl_util_pdf_writer=>hex_utf16( <info>-text ) }>|.
     ENDLOOP.
     IF lv_pdf_date IS NOT INITIAL.

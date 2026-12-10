@@ -126,10 +126,11 @@ CLASS ltcl_pdf IMPLEMENTATION.
   METHOD has.
 
     DATA lv_hex TYPE string.
+    DATA temp1 TYPE xsdboolean.
 
     lv_hex = file.
-    result = xsdbool( find( val = lv_hex
-                            sub = zabaputil_cl_util_pdf_writer=>hex( text ) ) >= 0 ).
+    temp1 = boolc( find( val = lv_hex sub = zabaputil_cl_util_pdf_writer=>hex( text ) ) >= 0 ).
+    result = temp1.
 
   ENDMETHOD.
 
@@ -142,31 +143,80 @@ CLASS ltcl_pdf IMPLEMENTATION.
     DATA lv_offset TYPE i.
     DATA lv_id     TYPE i.
     DATA lv_expect TYPE string.
+    DATA lv_pos TYPE i.
+    DATA temp7 TYPE xsdboolean.
+    TYPES temp1 TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+DATA lt_line TYPE temp1.
+    FIELD-SYMBOLS <temp1> LIKE LINE OF lt_line.
+    DATA temp2 LIKE sy-tabix.
+    DATA lv_range LIKE LINE OF lt_line.
+    FIELD-SYMBOLS <temp2> LIKE LINE OF lt_line.
+    DATA temp3 LIKE sy-tabix.
+    DATA lv_first TYPE string.
+    DATA lv_size TYPE string.
+    FIELD-SYMBOLS <temp3> LIKE LINE OF lt_line.
+    DATA temp4 LIKE sy-tabix.
+      DATA lv_entry LIKE LINE OF lt_line.
+      FIELD-SYMBOLS <temp4> LIKE LINE OF lt_line.
+      DATA temp5 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp5> LIKE LINE OF lt_line.
+    DATA temp6 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp7> LIKE LINE OF lt_line.
+    DATA temp8 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp9> LIKE LINE OF lt_line.
+    DATA temp10 LIKE sy-tabix.
+    FIELD-SYMBOLS <temp11> LIKE LINE OF lt_line.
+    DATA temp12 LIKE sy-tabix.
 
     lv_hex = file.
-    DATA(lv_pos) = find( val = lv_hex
+    lv_pos = find( val = lv_hex
                          sub = zabaputil_cl_util_pdf_writer=>hex( |\nxref\n| ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_pos > 0 ) ).
+    temp7 = boolc( lv_pos > 0 ).
+    cl_abap_unit_assert=>assert_true( temp7 ).
 
     " from the table to the end the file is ASCII
     lv_x = substring( val = lv_hex
                       off = lv_pos + 2 ).
     lv_tail = zabaputil_cl_util_pdf_context=>conv_get_string_by_xstring( lv_x ).
-    SPLIT lv_tail AT |\n| INTO TABLE DATA(lt_line).
+    SPLIT lv_tail AT |\n| INTO TABLE lt_line.
 
+    temp2 = sy-tabix.
+    READ TABLE lt_line INDEX 1 ASSIGNING <temp1>.
+    sy-tabix = temp2.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     cl_abap_unit_assert=>assert_equals( exp = `xref`
-                                        act = lt_line[ 1 ] ).
-    DATA(lv_range) = lt_line[ 2 ].
-    SPLIT lv_range AT ` ` INTO DATA(lv_first) DATA(lv_size).
+                                        act = <temp1> ).
+    temp3 = sy-tabix.
+    READ TABLE lt_line INDEX 2 ASSIGNING <temp2>.
+    sy-tabix = temp3.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    lv_range = <temp2>.
+    SPLIT lv_range AT ` ` INTO lv_first lv_size.
     cl_abap_unit_assert=>assert_equals( exp = `0`
                                         act = lv_first ).
     lv_count = lv_size.
+    temp4 = sy-tabix.
+    READ TABLE lt_line INDEX 3 ASSIGNING <temp3>.
+    sy-tabix = temp4.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     cl_abap_unit_assert=>assert_equals( exp = `0000000000 65535 f `
-                                        act = lt_line[ 3 ] ).
+                                        act = <temp3> ).
 
     lv_id = 1.
     WHILE lv_id < lv_count.
-      DATA(lv_entry) = lt_line[ lv_id + 3 ].
+      temp5 = sy-tabix.
+      READ TABLE lt_line INDEX lv_id + 3 ASSIGNING <temp4>.
+      sy-tabix = temp5.
+      IF sy-subrc <> 0.
+        ASSERT 1 = 0.
+      ENDIF.
+      lv_entry = <temp4>.
       cl_abap_unit_assert=>assert_equals( exp = 19
                                           act = strlen( lv_entry ) ).
       lv_offset = substring( val = lv_entry
@@ -179,15 +229,39 @@ CLASS ltcl_pdf IMPLEMENTATION.
       lv_id = lv_id + 1.
     ENDWHILE.
 
+    temp6 = sy-tabix.
+    READ TABLE lt_line INDEX lv_count + 3 ASSIGNING <temp5>.
+    sy-tabix = temp6.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     cl_abap_unit_assert=>assert_equals( exp = `trailer`
-                                        act = lt_line[ lv_count + 3 ] ).
+                                        act = <temp5> ).
+    temp8 = sy-tabix.
+    READ TABLE lt_line INDEX lv_count + 5 ASSIGNING <temp7>.
+    sy-tabix = temp8.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     cl_abap_unit_assert=>assert_equals( exp = `startxref`
-                                        act = lt_line[ lv_count + 5 ] ).
-    lv_offset = lt_line[ lv_count + 6 ].
+                                        act = <temp7> ).
+    temp10 = sy-tabix.
+    READ TABLE lt_line INDEX lv_count + 6 ASSIGNING <temp9>.
+    sy-tabix = temp10.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
+    lv_offset = <temp9>.
     cl_abap_unit_assert=>assert_equals( exp = lv_pos DIV 2 + 1
                                         act = lv_offset ).
+    temp12 = sy-tabix.
+    READ TABLE lt_line INDEX lv_count + 7 ASSIGNING <temp11>.
+    sy-tabix = temp12.
+    IF sy-subrc <> 0.
+      ASSERT 1 = 0.
+    ENDIF.
     cl_abap_unit_assert=>assert_equals( exp = `%%EOF`
-                                        act = lt_line[ lv_count + 7 ] ).
+                                        act = <temp11> ).
 
   ENDMETHOD.
 
@@ -224,7 +298,8 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD page_default.
-    DATA(lo_page) = zabaputil_cl_util_pdf=>create( )->add_page( ).
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    lo_page = zabaputil_cl_util_pdf=>create( )->add_page( ).
     cl_abap_unit_assert=>assert_equals( exp = `595.28` act = num( lo_page->width_pt( ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `841.89` act = num( lo_page->height_pt( ) ) ).
 
@@ -235,8 +310,10 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD page_formats.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
-    DATA(lo_page) = lo_pdf->add_page( format = `A5` ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_page = lo_pdf->add_page( format = `A5` ).
     cl_abap_unit_assert=>assert_equals( exp = `419.53` act = num( lo_page->width_pt( ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `595.28` act = num( lo_page->height_pt( ) ) ).
     lo_page = lo_pdf->add_page( format      = `A3`
@@ -249,8 +326,10 @@ CLASS ltcl_pdf IMPLEMENTATION.
 
   METHOD page_turned.
     " the orientation alone turns the format of the document
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
-    DATA(lo_page) = lo_pdf->add_page( orientation = `L` ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_page = lo_pdf->add_page( orientation = `L` ).
     cl_abap_unit_assert=>assert_equals( exp = `841.89` act = num( lo_page->width_pt( ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `595.28` act = num( lo_page->height_pt( ) ) ).
     lo_page = lo_pdf->add_page( orientation = `P` ).
@@ -265,7 +344,8 @@ CLASS ltcl_pdf IMPLEMENTATION.
 
   METHOD page_custom_size.
     " 100 mm x 50 mm in points
-    DATA(lo_page) = zabaputil_cl_util_pdf=>create( unit = `mm` )->add_page( width  = 100
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    lo_page = zabaputil_cl_util_pdf=>create( unit = `mm` )->add_page( width  = 100
                                                                      height = 50 ).
     cl_abap_unit_assert=>assert_equals( exp = `283.465` act = num( lo_page->width_pt( ) ) ).
     cl_abap_unit_assert=>assert_equals( exp = `141.732` act = num( lo_page->height_pt( ) ) ).
@@ -273,13 +353,20 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD page_by_number.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_first TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lo_second TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA temp8 TYPE xsdboolean.
+    DATA temp9 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
     cl_abap_unit_assert=>assert_equals( exp = 0 act = lo_pdf->page_count( ) ).
-    DATA(lo_first) = lo_pdf->add_page( ).
-    DATA(lo_second) = lo_pdf->add_page( ).
+    lo_first = lo_pdf->add_page( ).
+    lo_second = lo_pdf->add_page( ).
     cl_abap_unit_assert=>assert_equals( exp = 2 act = lo_pdf->page_count( ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 1 ) = lo_first ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 2 ) = lo_second ) ).
+    temp8 = boolc( lo_pdf->page( 1 ) = lo_first ).
+    cl_abap_unit_assert=>assert_true( temp8 ).
+    temp9 = boolc( lo_pdf->page( 2 ) = lo_second ).
+    cl_abap_unit_assert=>assert_true( temp9 ).
     TRY.
         lo_pdf->page( 0 ).
         cl_abap_unit_assert=>fail( ).
@@ -293,16 +380,21 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD font_once_per_name.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
-    DATA(lo_font) = lo_pdf->font( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_font TYPE REF TO zabaputil_if_util_pdf_font.
+    DATA temp10 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_font = lo_pdf->font( ).
     cl_abap_unit_assert=>assert_equals( exp = `F1` act = lo_font->resource( ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->font( `Helvetica` ) = lo_font ) ).
+    temp10 = boolc( lo_pdf->font( `Helvetica` ) = lo_font ).
+    cl_abap_unit_assert=>assert_true( temp10 ).
     cl_abap_unit_assert=>assert_equals( exp = `F2` act = lo_pdf->font( `Courier` )->resource( ) ).
     cl_abap_unit_assert=>assert_equals( exp = `F1` act = lo_pdf->font( `Helvetica` )->resource( ) ).
   ENDMETHOD.
 
   METHOD font_unknown.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
     TRY.
         lo_pdf->font( `Arial` ).
         cl_abap_unit_assert=>fail( ).
@@ -313,7 +405,8 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD resources_numbered.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
     lo_pdf->font( ).
     cl_abap_unit_assert=>assert_equals( exp = `F2` act = lo_pdf->font_ttf( font_format_4( ) )->resource( ) ).
     cl_abap_unit_assert=>assert_equals( exp = `F3` act = lo_pdf->font_ttf( font_format_4( ) )->resource( ) ).
@@ -322,10 +415,12 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD render_structure.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( ).
     lo_pdf->add_page( orientation = `L` ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
 
     " resources 1, page tree 2, a content stream and a page per page,
@@ -347,13 +442,16 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD render_content.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( lo_pdf->font( `Courier` ) ).
     lo_page->text( x   = 10
                    y   = 41
                    val = `Hi` ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
     cl_abap_unit_assert=>assert_true(
         has( file = lv_file
@@ -366,12 +464,14 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD render_info.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->set_info( title  = `Ti`
                       author = `A` ).
     " set again: the later value counts, an empty one changes nothing
     lo_pdf->set_info( author = `B` ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     cl_abap_unit_assert=>assert_true(
         has( file = lv_file
              text = `<< /Title <FEFF00540069> /Author <FEFF0042> /Producer (abap-util) >>` ) ).
@@ -382,8 +482,10 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD render_without_page.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
-    DATA(lv_file) = lo_pdf->render( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
     cl_abap_unit_assert=>assert_equals( exp = 1 act = lo_pdf->page_count( ) ).
     cl_abap_unit_assert=>assert_true( has( file = lv_file
@@ -391,20 +493,26 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD render_twice.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_first TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( lo_pdf->font_ttf( font_format_4( ) ) ).
     lo_page->text( x   = 10
                    y   = 20
                    val = `AB` ).
-    DATA(lv_first) = lo_pdf->render( ).
+    lv_first = lo_pdf->render( ).
     cl_abap_unit_assert=>assert_equals( exp = lv_first
                                         act = lo_pdf->render( ) ).
   ENDMETHOD.
 
   METHOD render_link.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->link( x   = 0
                    y   = 0
                    w   = 10
@@ -415,7 +523,7 @@ CLASS ltcl_pdf IMPLEMENTATION.
                    w   = 10
                    h   = 10
                    url = `https://c.d` ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
     cl_abap_unit_assert=>assert_true( has( file = lv_file
                                            text = `/Contents 3 0 R /Annots [ 4 0 R 5 0 R ] >>` ) ).
@@ -424,8 +532,11 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD render_all_resources.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( lo_pdf->font( ) )->text( x   = 10
                                                 y   = 20
                                                 val = `a` ).
@@ -435,7 +546,7 @@ CLASS ltcl_pdf IMPLEMENTATION.
     lo_page->image( image = lo_pdf->image( image_rgb( ) )
                     x     = 10
                     y     = 60 ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
     " Helvetica is object 1, the embedded font ends with object 6, the image is 7
     cl_abap_unit_assert=>assert_true(
@@ -445,31 +556,43 @@ CLASS ltcl_pdf IMPLEMENTATION.
 
   METHOD render_deflated.
     " the default: streams are deflated where CL_ABAP_GZIP is there
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_file TYPE xstring.
+        DATA temp13 TYPE xstring.
+    DATA temp11 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( lo_pdf->font( ) ).
     DO 50 TIMES.
       lo_page->text( x   = 10
                      y   = sy-index * 12
                      val = `The same line again and again` ).
     ENDDO.
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
     TRY.
-        zabaputil_cl_util_pdf_context=>gzip_compress( CONV xstring( `00` ) ).
+        temp13 = `00`.
+        zabaputil_cl_util_pdf_context=>gzip_compress( temp13 ).
       CATCH cx_root.
         RETURN.
     ENDTRY.
     cl_abap_unit_assert=>assert_true( has( file = lv_file
                                            text = `/Filter /FlateDecode` ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( xstrlen( lv_file ) < xstrlen(
-        zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( lo_page->content( ) ) ) ) ).
+    temp11 = boolc( xstrlen( lv_file ) < xstrlen( zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( lo_page->content( ) ) ) ).
+    cl_abap_unit_assert=>assert_true( temp11 ).
   ENDMETHOD.
 
   METHOD bookmarks_outline.
     " in hex: the file starts with bytes that are no UTF-8
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA temp12 TYPE xsdboolean.
+    DATA temp13 TYPE xsdboolean.
+    DATA temp14 TYPE xsdboolean.
+    DATA temp15 TYPE xsdboolean.
+    DATA temp16 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( ).
     lo_pdf->add_page( ).
     lo_pdf->add_bookmark( `One` ).
@@ -481,22 +604,25 @@ CLASS ltcl_pdf IMPLEMENTATION.
     lv_hex = lo_pdf->render( ).
     " 1 the resources, 2 the page tree, 3 and 4 the pages reserved before
     " their contents 5 and 6; then the outline 7 and its entries 8 to 10
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<< /Type /Outlines /First 8 0 R /Last 10 0 R /Count 3 >>` ) ) ).
+    temp12 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<< /Type /Outlines /First 8 0 R /Last 10 0 R /Count 3 >>` ) ).
+    cl_abap_unit_assert=>assert_true( temp12 ).
     " One: the last page so far, Deeper one level below (not two), Two after it
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        |/Parent 7 0 R /Next 10 0 R /First 9 0 R /Last 9 0 R /Count 1 /Dest [4 0 R /XYZ 0 841.89 null]| ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        |/Parent 8 0 R /Dest [4 0 R /XYZ 0 741.89 null]| ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        |/Parent 7 0 R /Prev 8 0 R /Dest [3 0 R /XYZ 0 841.89 null]| ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `/Outlines 7 0 R /PageMode /UseOutlines >>` ) ) ).
+    temp13 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( |/Parent 7 0 R /Next 10 0 R /First 9 0 R /Last 9 0 R /Count 1 /Dest [4 0 R /XYZ 0 841.89 null]| ) ).
+    cl_abap_unit_assert=>assert_true( temp13 ).
+    temp14 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( |/Parent 8 0 R /Dest [4 0 R /XYZ 0 741.89 null]| ) ).
+    cl_abap_unit_assert=>assert_true( temp14 ).
+    temp15 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( |/Parent 7 0 R /Prev 8 0 R /Dest [3 0 R /XYZ 0 841.89 null]| ) ).
+    cl_abap_unit_assert=>assert_true( temp15 ).
+    temp16 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Outlines 7 0 R /PageMode /UseOutlines >>` ) ).
+    cl_abap_unit_assert=>assert_true( temp16 ).
   ENDMETHOD.
 
   METHOD link_to_page.
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA temp17 TYPE xsdboolean.
+    DATA temp18 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( )->link_page( x        = 10
                                     y        = 10
                                     w        = 100
@@ -505,8 +631,8 @@ CLASS ltcl_pdf IMPLEMENTATION.
                                     target_y = 41 ).
     lo_pdf->add_page( ).
     lv_hex = lo_pdf->render( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<< /Type /Annot /Subtype /Link /Rect [10 811.89 110 831.89] /Border [0 0 0] /Dest [4 0 R /XYZ 0 800.89 null] >>` ) ) ).
+    temp17 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<< /Type /Annot /Subtype /Link /Rect [10 811.89 110 831.89] /Border [0 0 0] /Dest [4 0 R /XYZ 0 800.89 null] >>` ) ).
+    cl_abap_unit_assert=>assert_true( temp17 ).
     " a page the document does not have: no link
     lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( )->link_page( x    = 10
@@ -515,12 +641,22 @@ CLASS ltcl_pdf IMPLEMENTATION.
                                     h    = 20
                                     page = 5 ).
     lv_hex = lo_pdf->render( ).
-    cl_abap_unit_assert=>assert_false( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Dest` ) ) ).
+    temp18 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Dest` ) ).
+    cl_abap_unit_assert=>assert_false( temp18 ).
   ENDMETHOD.
 
   METHOD attachments.
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA temp19 TYPE xsdboolean.
+    DATA temp20 TYPE xsdboolean.
+    DATA temp21 TYPE xsdboolean.
+    DATA lv_a TYPE string.
+    DATA lv_b TYPE string.
+    DATA lv_names TYPE string.
+    DATA temp22 TYPE xsdboolean.
+    DATA lv_octets TYPE string.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( ).
     lo_pdf->attach( name         = `b.xml`
                     content      = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `<x/>` )
@@ -530,22 +666,24 @@ CLASS ltcl_pdf IMPLEMENTATION.
                     content = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `hello` ) ).
     lv_hex = lo_pdf->render( ).
     " the file as it is, its media type a PDF name
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        |<< /Type /EmbeddedFile /Subtype /text#2Fxml /Params << /Size 4 /ModDate (D:| ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( |stream\n<x/>\nendstream| ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        |/UF <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `b.xml` ) }> /AFRelationship /Alternative /EF << /F | ) ) ).
+    temp19 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( |<< /Type /EmbeddedFile /Subtype /text#2Fxml /Params << /Size 4 /ModDate (D:| ) ).
+    cl_abap_unit_assert=>assert_true( temp19 ).
+    temp20 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( |stream\n<x/>\nendstream| ) ).
+    cl_abap_unit_assert=>assert_true( temp20 ).
+    temp21 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( |/UF <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `b.xml` ) }> /AFRelationship /Alternative /EF << /F | ) ).
+    cl_abap_unit_assert=>assert_true( temp21 ).
     " in the catalog: the names in their order, a.txt first
-    DATA(lv_a) = zabaputil_cl_util_pdf_writer=>hex_utf16( `a.txt` ).
-    DATA(lv_b) = zabaputil_cl_util_pdf_writer=>hex_utf16( `b.xml` ).
-    DATA(lv_names) = zabaputil_cl_util_pdf_writer=>hex(
+    lv_a = zabaputil_cl_util_pdf_writer=>hex_utf16( `a.txt` ).
+    lv_b = zabaputil_cl_util_pdf_writer=>hex_utf16( `b.xml` ).
+    lv_names = zabaputil_cl_util_pdf_writer=>hex(
         |/Names << /EmbeddedFiles << /Names [ <{ lv_a }> 6 0 R <{ lv_b }> 8 0 R ] >> >> /AF [ 6 0 R 8 0 R ] >>| ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_names ) ).
+    temp22 = boolc( lv_hex CS lv_names ).
+    cl_abap_unit_assert=>assert_true( temp22 ).
     " one name once: attached again, it is replaced
     lo_pdf->attach( name    = `a.txt`
                     content = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `again` ) ).
     lv_hex = lo_pdf->render( ).
-    DATA(lv_octets) = zabaputil_cl_util_pdf_writer=>hex( `/Type /EmbeddedFile /Subtype /application#2Foctet-stream` ).
+    lv_octets = zabaputil_cl_util_pdf_writer=>hex( `/Type /EmbeddedFile /Subtype /application#2Foctet-stream` ).
     cl_abap_unit_assert=>assert_equals( exp = 1
                                         act = count( val = lv_hex
                                                      sub = lv_octets ) ).
@@ -555,17 +693,25 @@ CLASS ltcl_pdf IMPLEMENTATION.
     " PDF/A-3 with the XML and the metadata of Factur-X; a page without
     " text needs no font
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA temp23 TYPE xsdboolean.
+    DATA temp24 TYPE xsdboolean.
+    DATA temp25 TYPE xsdboolean.
+    DATA temp26 TYPE xsdboolean.
+    DATA temp27 TYPE xsdboolean.
+    DATA temp28 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( ).
     lo_pdf->attach_invoice( zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `<rsm:CrossIndustryInvoice/>` ) ).
     lv_hex = lo_pdf->render( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaid:part>3</pdfaid:part>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version>` &&
-        `<fx:ConformanceLevel>EN 16931</fx:ConformanceLevel>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<pdfaSchema:prefix>fx</pdfaSchema:prefix>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/AFRelationship /Alternative` ) ) ).
+    temp23 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaid:part>3</pdfaid:part>` ) ).
+    cl_abap_unit_assert=>assert_true( temp23 ).
+    temp24 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version>` && `<fx:ConformanceLevel>EN 16931</fx:ConformanceLevel>` ) ).
+    cl_abap_unit_assert=>assert_true( temp24 ).
+    temp25 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>fx</pdfaSchema:prefix>` ) ).
+    cl_abap_unit_assert=>assert_true( temp25 ).
+    temp26 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/AFRelationship /Alternative` ) ).
+    cl_abap_unit_assert=>assert_true( temp26 ).
 
     " XRechnung: its own file name; MINIMUM: data beside the document
     lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
@@ -573,14 +719,15 @@ CLASS ltcl_pdf IMPLEMENTATION.
     lo_pdf->attach_invoice( xml   = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `<x/>` )
                             level = `xrechnung` ).
     lv_hex = lo_pdf->render( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<fx:DocumentFileName>xrechnung.xml</fx:DocumentFileName>` ) ) ).
+    temp27 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<fx:DocumentFileName>xrechnung.xml</fx:DocumentFileName>` ) ).
+    cl_abap_unit_assert=>assert_true( temp27 ).
     lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( ).
     lo_pdf->attach_invoice( xml   = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `<x/>` )
                             level = `MINIMUM` ).
     lv_hex = lo_pdf->render( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/AFRelationship /Data` ) ) ).
+    temp28 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/AFRelationship /Data` ) ).
+    cl_abap_unit_assert=>assert_true( temp28 ).
 
     TRY.
         lo_pdf->attach_invoice( xml   = zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `<x/>` )
@@ -592,7 +739,18 @@ CLASS ltcl_pdf IMPLEMENTATION.
 
   METHOD form_fields.
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lv_form TYPE string.
+    DATA temp29 TYPE xsdboolean.
+    DATA lv_name TYPE string.
+    DATA lv_value TYPE string.
+    DATA lv_widget TYPE string.
+    DATA temp30 TYPE xsdboolean.
+    DATA temp31 TYPE xsdboolean.
+    DATA lv_box TYPE string.
+    DATA temp32 TYPE xsdboolean.
+    DATA temp33 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( )->field_text( name  = `name`
                                      x     = 100
                                      y     = 100
@@ -605,30 +763,37 @@ CLASS ltcl_pdf IMPLEMENTATION.
                                                                       checked = abap_true ).
     lv_hex = lo_pdf->render( ).
     " the form in the catalog, with its fonts
-    DATA(lv_form) = zabaputil_cl_util_pdf_writer=>hex( `/AcroForm << /Fields [ 7 0 R 10 0 R ] /DA (/Helv 0 Tf 0 g) ` &&
+    lv_form = zabaputil_cl_util_pdf_writer=>hex( `/AcroForm << /Fields [ 7 0 R 10 0 R ] /DA (/Helv 0 Tf 0 g) ` &&
                                                   `/DR << /Font << /Helv 4 0 R /ZaDb 5 0 R >> >> >>` ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_form ) ).
+    temp29 = boolc( lv_hex CS lv_form ).
+    cl_abap_unit_assert=>assert_true( temp29 ).
     " a text field: its name and value in UTF-16, its appearance with the value
-    DATA(lv_name) = zabaputil_cl_util_pdf_writer=>hex_utf16( `name` ).
-    DATA(lv_value) = zabaputil_cl_util_pdf_writer=>hex_utf16( `Ada` ).
-    DATA(lv_widget) = zabaputil_cl_util_pdf_writer=>hex(
+    lv_name = zabaputil_cl_util_pdf_writer=>hex_utf16( `name` ).
+    lv_value = zabaputil_cl_util_pdf_writer=>hex_utf16( `Ada` ).
+    lv_widget = zabaputil_cl_util_pdf_writer=>hex(
         |<< /Type /Annot /Subtype /Widget /F 4 /Rect [100 721.89 300 741.89] /T <{ lv_name }> | &&
         |/FT /Tx /V <{ lv_value }> /DA (/Helv 10 Tf 0 g)| ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_widget ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `Tf 0 g 2 7 Td <416461> Tj ET Q EMC` ) ) ).
+    temp30 = boolc( lv_hex CS lv_widget ).
+    cl_abap_unit_assert=>assert_true( temp30 ).
+    temp31 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `Tf 0 g 2 7 Td <416461> Tj ET Q EMC` ) ).
+    cl_abap_unit_assert=>assert_true( temp31 ).
     " a check box: on, two appearances
-    DATA(lv_box) = zabaputil_cl_util_pdf_writer=>hex( `/FT /Btn /V /Yes /AS /Yes /DA (/ZaDb 0 Tf 0 g) /MK << /CA (4) /BC [0.5] >> ` &&
+    lv_box = zabaputil_cl_util_pdf_writer=>hex( `/FT /Btn /V /Yes /AS /Yes /DA (/ZaDb 0 Tf 0 g) /MK << /CA (4) /BC [0.5] >> ` &&
                                                  `/AP << /N << /Yes 8 0 R /Off 9 0 R >> >> >>` ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS lv_box ) ).
+    temp32 = boolc( lv_hex CS lv_box ).
+    cl_abap_unit_assert=>assert_true( temp32 ).
     " the widgets are the annotations of the page
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Annots [ 7 0 R 10 0 R ]` ) ) ).
+    temp33 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/Annots [ 7 0 R 10 0 R ]` ) ).
+    cl_abap_unit_assert=>assert_true( temp33 ).
   ENDMETHOD.
 
   METHOD language_in_catalog.
     " a language alone tags nothing
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->set_language( ` de-DE ` ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     cl_abap_unit_assert=>assert_true( has( file = lv_file
                                            text = |/Lang <{ zabaputil_cl_util_pdf_writer=>hex( `de-DE` ) }> >>| ) ).
     cl_abap_unit_assert=>assert_false( has( file = lv_file
@@ -638,10 +803,14 @@ CLASS ltcl_pdf IMPLEMENTATION.
 
   METHOD pdfua_tagged_file.
     " a heading, a frame nobody reads, a paragraph on the second page
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_font TYPE REF TO zabaputil_if_util_pdf_font.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
-    DATA(lo_font) = lo_pdf->font_ttf( font_format_4( ) ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_font = lo_pdf->font_ttf( font_format_4( ) ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->set_font( lo_font ).
     lo_page->tag_begin( tag = `H1` )->text( x   = 10
                                             y   = 20
@@ -655,7 +824,7 @@ CLASS ltcl_pdf IMPLEMENTATION.
     lo_page->tag_begin( tag = `P` )->text( x   = 10
                                            y   = 20
                                            val = `B` )->tag_end( ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
 
     cl_abap_unit_assert=>assert_true( has( file = lv_file
@@ -695,9 +864,12 @@ CLASS ltcl_pdf IMPLEMENTATION.
     " a link is in the structure: the annotation names its key, the key
     " leads to the Link, the Link refers to the annotation - and the
     " tabulator follows the structure
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lo_page TYPE REF TO zabaputil_cl_util_pdf_page.
+    DATA lv_file TYPE xstring.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
-    DATA(lo_page) = lo_pdf->add_page( ).
+    lo_page = lo_pdf->add_page( ).
     lo_page->link( x   = 0
                    y   = 0
                    w   = 10
@@ -709,7 +881,7 @@ CLASS ltcl_pdf IMPLEMENTATION.
                         h    = 10
                         page = 2 ).
     lo_pdf->add_page( ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
     " two pages: the keys of the annotations are 2 and 3
     cl_abap_unit_assert=>assert_true( has( file = lv_file
@@ -729,13 +901,20 @@ CLASS ltcl_pdf IMPLEMENTATION.
 
   METHOD pdfua_needs.
     " a title, a language, embedded fonts - and to be asked for first
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+        DATA lx_error TYPE REF TO zabaputil_cx_util_pdf_error.
+        DATA temp34 TYPE xsdboolean.
+        DATA temp35 TYPE xsdboolean.
+        DATA temp36 TYPE xsdboolean.
+    DATA temp37 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
     lo_pdf->set_pdfua( )->set_language( `en` ).
     TRY.
         lo_pdf->render( ).
         cl_abap_unit_assert=>fail( `no title` ).
-      CATCH zabaputil_cx_util_pdf_error INTO DATA(lx_error).
-        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `title` ) ).
+      CATCH zabaputil_cx_util_pdf_error INTO lx_error.
+        temp34 = boolc( lx_error->get_text( ) CS `title` ).
+        cl_abap_unit_assert=>assert_true( temp34 ).
     ENDTRY.
 
     lo_pdf = zabaputil_cl_util_pdf=>create( ).
@@ -744,7 +923,8 @@ CLASS ltcl_pdf IMPLEMENTATION.
         lo_pdf->render( ).
         cl_abap_unit_assert=>fail( `no language` ).
       CATCH zabaputil_cx_util_pdf_error INTO lx_error.
-        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `language` ) ).
+        temp35 = boolc( lx_error->get_text( ) CS `language` ).
+        cl_abap_unit_assert=>assert_true( temp35 ).
     ENDTRY.
 
     lo_pdf = zabaputil_cl_util_pdf=>create( ).
@@ -754,7 +934,8 @@ CLASS ltcl_pdf IMPLEMENTATION.
         lo_pdf->render( ).
         cl_abap_unit_assert=>fail( `a standard font` ).
       CATCH zabaputil_cx_util_pdf_error INTO lx_error.
-        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `PDF/UA: the standard font Helvetica` ) ).
+        temp36 = boolc( lx_error->get_text( ) CS `PDF/UA: the standard font Helvetica` ).
+        cl_abap_unit_assert=>assert_true( temp36 ).
     ENDTRY.
 
     " what is drawn already is neither content nor artifact
@@ -776,28 +957,41 @@ CLASS ltcl_pdf IMPLEMENTATION.
                              y1 = 0
                              x2 = 10
                              y2 = 10 ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lo_pdf->page( 1 )->content( ) CS `/Artifact BMC` ) ).
+    temp37 = boolc( lo_pdf->page( 1 )->content( ) CS `/Artifact BMC` ).
+    cl_abap_unit_assert=>assert_true( temp37 ).
   ENDMETHOD.
 
   METHOD pdfua_with_pdfa.
     " both, and an invoice: PDF/A wants the properties of the other two
     " described - in one description, a schema each
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA temp38 TYPE xsdboolean.
+    DATA temp39 TYPE xsdboolean.
+    DATA temp40 TYPE xsdboolean.
+    DATA temp41 TYPE xsdboolean.
+    DATA temp42 TYPE xsdboolean.
+    DATA temp43 TYPE xsdboolean.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
     lo_pdf->add_page( ).
     lo_pdf->attach_invoice( zabaputil_cl_util_pdf_context=>conv_get_xstring_by_string( `<rsm:CrossIndustryInvoice/>` ) ).
     lv_hex = lo_pdf->render( ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex(
-        `<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfuaid:part>1</pdfuaid:part>` ) ) ).
+    temp38 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description>` ) ).
+    cl_abap_unit_assert=>assert_true( temp38 ).
+    temp39 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfuaid:part>1</pdfuaid:part>` ) ).
+    cl_abap_unit_assert=>assert_true( temp39 ).
     cl_abap_unit_assert=>assert_equals( exp = 1
                                         act = count( val = lv_hex
                                                      sub = zabaputil_cl_util_pdf_writer=>hex( `<pdfaExtension:schemas>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>fx</pdfaSchema:prefix>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/OutputIntents [` ) ) ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/StructTreeRoot ` ) ) ).
+    temp40 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>fx</pdfaSchema:prefix>` ) ).
+    cl_abap_unit_assert=>assert_true( temp40 ).
+    temp41 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `<pdfaSchema:prefix>pdfuaid</pdfaSchema:prefix>` ) ).
+    cl_abap_unit_assert=>assert_true( temp41 ).
+    temp42 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/OutputIntents [` ) ).
+    cl_abap_unit_assert=>assert_true( temp42 ).
+    temp43 = boolc( lv_hex CS zabaputil_cl_util_pdf_writer=>hex( `/StructTreeRoot ` ) ).
+    cl_abap_unit_assert=>assert_true( temp43 ).
     " rendered again, the schema of PDF/UA is there once
     lv_hex = lo_pdf->render( ).
     cl_abap_unit_assert=>assert_equals( exp = 1
@@ -810,28 +1004,40 @@ CLASS ltcl_pdf IMPLEMENTATION.
     " around that room, and the byte range says which they are
     DATA lv_hex    TYPE string.
     DATA lv_signed TYPE string.
-    DATA(lo_signer) = NEW lcl_signer( ).
+    DATA lo_signer TYPE REF TO lcl_signer.
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lv_file TYPE xstring.
+    DATA lv_contents TYPE string.
+    DATA lv_at TYPE i.
+    DATA temp44 TYPE xsdboolean.
+    DATA lv_open TYPE i.
+    DATA lv_close TYPE i.
+    DATA lv_total TYPE i.
+    DATA lv_range TYPE string.
+    DATA temp45 TYPE xsdboolean.
+    CREATE OBJECT lo_signer TYPE lcl_signer.
     lo_signer->mv_signature = `3082ABCDEF`.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( ).
     lo_pdf->set_signature( signer = lo_signer
                            size   = 16 ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
     lv_hex = lv_file.
     lv_signed = lo_signer->mv_data.
 
     " the signature in hex digits, zeros up to the 16 bytes
-    DATA(lv_contents) = zabaputil_cl_util_pdf_writer=>hex( `/Contents <3082ABCDEF0000000000000000000000> /M (D:` ).
-    DATA(lv_at) = find( val = lv_hex
+    lv_contents = zabaputil_cl_util_pdf_writer=>hex( `/Contents <3082ABCDEF0000000000000000000000> /M (D:` ).
+    lv_at = find( val = lv_hex
                         sub = lv_contents ).
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_at > 0 ) ).
+    temp44 = boolc( lv_at > 0 ).
+    cl_abap_unit_assert=>assert_true( temp44 ).
     " the bracket that opens the signature and the byte behind the one that closes it
-    DATA(lv_open) = lv_at DIV 2 + 10.
-    DATA(lv_close) = lv_open + 34.
-    DATA(lv_total) = strlen( lv_hex ) DIV 2.
+    lv_open = lv_at DIV 2 + 10.
+    lv_close = lv_open + 34.
+    lv_total = strlen( lv_hex ) DIV 2.
     " the byte range: as wide as its room, blanks behind the numbers
-    DATA(lv_range) = |/ByteRange [0 { lv_open } { lv_close } { lv_total - lv_close }|.
+    lv_range = |/ByteRange [0 { lv_open } { lv_close } { lv_total - lv_close }|.
     lv_range = zabaputil_cl_util_pdf_context=>c_pad_right( val = lv_range
                                                        len = 46 ) && `] /Contents `.
     cl_abap_unit_assert=>assert_true( has( file = lv_file
@@ -844,15 +1050,19 @@ CLASS ltcl_pdf IMPLEMENTATION.
                                                                                            off = lv_close * 2 )
                                         act = lv_signed ).
     " the bytes that were signed carry their own range
-    cl_abap_unit_assert=>assert_true( xsdbool( lv_signed CS zabaputil_cl_util_pdf_writer=>hex( lv_range ) ) ).
+    temp45 = boolc( lv_signed CS zabaputil_cl_util_pdf_writer=>hex( lv_range ) ).
+    cl_abap_unit_assert=>assert_true( temp45 ).
   ENDMETHOD.
 
   METHOD signature_field.
     " an invisible field on the first page, announced in the catalog, in
     " a file of PDF 1.6; what the signature says about itself
-    DATA(lo_signer) = NEW lcl_signer( ).
+    DATA lo_signer TYPE REF TO lcl_signer.
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lv_file TYPE xstring.
+    CREATE OBJECT lo_signer TYPE lcl_signer.
     lo_signer->mv_signature = `30`.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->add_page( ).
     lo_pdf->add_page( ).
     lo_pdf->set_signature( signer    = lo_signer
@@ -862,7 +1072,7 @@ CLASS ltcl_pdf IMPLEMENTATION.
                            contact   = `ada@example.org`
                            size      = 4
                            subfilter = `ETSI.CAdES.detached` ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     cl_abap_unit_assert=>assert_true( has( file = lv_file
                                            text = `%PDF-1.6` ) ).
     cl_abap_unit_assert=>assert_true( has(
@@ -901,8 +1111,13 @@ CLASS ltcl_pdf IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD signature_refused.
-    DATA(lo_signer) = NEW lcl_signer( ).
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( ).
+    DATA lo_signer TYPE REF TO lcl_signer.
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+        DATA lx_error TYPE REF TO zabaputil_cx_util_pdf_error.
+        DATA temp46 TYPE xsdboolean.
+        DATA temp47 TYPE xsdboolean.
+    CREATE OBJECT lo_signer TYPE lcl_signer.
+    lo_pdf = zabaputil_cl_util_pdf=>create( ).
     lo_pdf->add_page( ).
     " a signer that returns nothing
     lo_pdf->set_signature( signer = lo_signer
@@ -917,8 +1132,9 @@ CLASS ltcl_pdf IMPLEMENTATION.
     TRY.
         lo_pdf->render( ).
         cl_abap_unit_assert=>fail( `too long` ).
-      CATCH zabaputil_cx_util_pdf_error INTO DATA(lx_error).
-        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `5 bytes, the room is for 4` ) ).
+      CATCH zabaputil_cx_util_pdf_error INTO lx_error.
+        temp46 = boolc( lx_error->get_text( ) CS `5 bytes, the room is for 4` ).
+        cl_abap_unit_assert=>assert_true( temp46 ).
     ENDTRY.
     " exactly as much is fine
     lo_signer->mv_signature = `30820102`.
@@ -937,20 +1153,25 @@ CLASS ltcl_pdf IMPLEMENTATION.
         lo_pdf->render( ).
         cl_abap_unit_assert=>fail( `encrypted` ).
       CATCH zabaputil_cx_util_pdf_error INTO lx_error.
-        cl_abap_unit_assert=>assert_true( xsdbool( lx_error->get_text( ) CS `signed or encrypted` ) ).
+        temp47 = boolc( lx_error->get_text( ) CS `signed or encrypted` ).
+        cl_abap_unit_assert=>assert_true( temp47 ).
     ENDTRY.
   ENDMETHOD.
 
   METHOD signature_tagged.
     " in a tagged file the field is a Form element of the structure
-    DATA(lo_signer) = NEW lcl_signer( ).
+    DATA lo_signer TYPE REF TO lcl_signer.
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    DATA lv_file TYPE xstring.
+    DATA lv_hex TYPE string.
+    CREATE OBJECT lo_signer TYPE lcl_signer.
     lo_signer->mv_signature = `30`.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
     lo_pdf->add_page( ).
     lo_pdf->set_signature( signer = lo_signer
                            size   = 4 ).
-    DATA(lv_file) = lo_pdf->render( ).
+    lv_file = lo_pdf->render( ).
     check_xref( lv_file ).
     cl_abap_unit_assert=>assert_true( has( file = lv_file
                                            text = `/F 132 /Rect [0 0 0 0] /StructParent 1 >>` ) ).
@@ -963,7 +1184,6 @@ CLASS ltcl_pdf IMPLEMENTATION.
         file = lv_file
         text = |/Alt <{ zabaputil_cl_util_pdf_writer=>hex_utf16( `Signature` ) }>| ) ).
     " written once more: still one Form with one annotation
-    DATA lv_hex TYPE string.
     lv_hex = lo_pdf->render( ).
     cl_abap_unit_assert=>assert_equals( exp = 1
                                         act = count( val = lv_hex
@@ -977,7 +1197,8 @@ CLASS ltcl_pdf IMPLEMENTATION.
     " a tagged file with a link, written twice: the link is in the
     " structure once, with the number its annotation has this time
     DATA lv_hex TYPE string.
-    DATA(lo_pdf) = zabaputil_cl_util_pdf=>create( compress = abap_false ).
+    DATA lo_pdf TYPE REF TO zabaputil_cl_util_pdf.
+    lo_pdf = zabaputil_cl_util_pdf=>create( compress = abap_false ).
     lo_pdf->set_info( title = `AB` )->set_language( `en` )->set_pdfua( ).
     lo_pdf->add_page( )->link( x   = 0
                                y   = 0
