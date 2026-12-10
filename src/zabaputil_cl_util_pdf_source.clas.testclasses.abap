@@ -1,3 +1,6 @@
+CLASS ltcl_source DEFINITION DEFERRED.
+CLASS zabaputil_cl_util_pdf_source DEFINITION LOCAL FRIENDS ltcl_source.
+
 CLASS ltcl_source DEFINITION FINAL
   FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
 
@@ -25,6 +28,7 @@ CLASS ltcl_source DEFINITION FINAL
     METHODS interface_of_a_form    FOR TESTING.
     METHODS sample_data_of_a_source FOR TESTING.
     METHODS sample_data_that_is_none FOR TESTING.
+    METHODS sample_data_step_by_step FOR TESTING.
     METHODS call_of_a_class        FOR TESTING.
     METHODS call_for_702           FOR TESTING.
     METHODS numeric_text_length    FOR TESTING.
@@ -407,6 +411,69 @@ CLASS ltcl_source IMPLEMENTATION.
                                         act = count( val = lv_content
                                                      sub = ` Tj` ) ).
     cl_abap_unit_assert=>assert_true( xsdbool( lv_content CS |{ lo_pdf->font( `Helvetica` )->encode( `37.50` ) } Tj| ) ).
+  ENDMETHOD.
+
+  METHOD sample_data_step_by_step.
+    " sample_data( ) leaves a preview without data when one of its steps
+    " fails, and says nothing about it. Here the steps run one by one and an
+    " attribute at a time, so a system that refuses one names the step, the
+    " attribute and what it said
+    DATA lt_node TYPE zabaputil_cl_util_pdf_context=>ty_t_type_node.
+    DATA lr_data TYPE REF TO data.
+    DATA lv_what TYPE string.
+    DATA lx_step TYPE REF TO cx_root.
+
+    FIELD-SYMBOLS <data> TYPE any.
+
+    DATA(ls_declared) = zabaputil_cl_util_pdf_source=>declared( mv_class ).
+    cl_abap_unit_assert=>assert_equals( exp = 4
+                                        act = lines( ls_declared-t_attribute )
+                                        msg = `the public attributes of the source` ).
+
+    LOOP AT ls_declared-t_attribute INTO DATA(ls_attribute).
+      lv_what = |{ ls_attribute-name } TYPE { ls_attribute-type }|.
+      cl_abap_unit_assert=>assert_true( act = zabaputil_cl_util_pdf_source=>is_name( ls_attribute-name )
+                                        msg = |no name of a component: { lv_what }| ).
+
+      " the declaration as nodes
+      CLEAR lt_node.
+      INSERT VALUE #( id   = 1
+                      kind = `S` ) INTO TABLE lt_node.
+      TRY.
+          zabaputil_cl_util_pdf_source=>nodes_of( EXPORTING declared = ls_declared
+                                                            type     = ls_attribute-type
+                                                            depth    = 0
+                                                            parent   = 1
+                                                            name     = ls_attribute-name
+                                                  CHANGING  nodes    = lt_node ).
+        CATCH cx_root INTO lx_step.
+          cl_abap_unit_assert=>fail( |nodes of { lv_what }: { lx_step->get_text( ) }| ).
+      ENDTRY.
+      cl_abap_unit_assert=>assert_true( act = xsdbool( lines( lt_node ) > 1 )
+                                        msg = |no node of { lv_what }| ).
+
+      " the nodes as a type, and data of it
+      CLEAR lr_data.
+      TRY.
+          lr_data = zabaputil_cl_util_pdf_context=>rtti_create_data_by_nodes( lt_node ).
+        CATCH cx_root INTO lx_step.
+          cl_abap_unit_assert=>fail( |type of { lv_what }: { lx_step->get_text( ) }| ).
+      ENDTRY.
+      cl_abap_unit_assert=>assert_bound( act = lr_data
+                                         msg = |no data of { lv_what }| ).
+
+      " the data with its sample values
+      ASSIGN lr_data->* TO <data>.
+      TRY.
+          zabaputil_cl_util_pdf_form=>sample( CHANGING data = <data> ).
+        CATCH cx_root INTO lx_step.
+          cl_abap_unit_assert=>fail( |values of { lv_what }: { lx_step->get_text( ) }| ).
+      ENDTRY.
+      cl_abap_unit_assert=>assert_not_initial( act = <data>
+                                               msg = |no value of { lv_what }| ).
+      cl_abap_unit_assert=>assert_not_initial( act = zabaputil_cl_util_pdf_form=>fields( <data> )
+                                               msg = |no field of { lv_what }| ).
+    ENDLOOP.
   ENDMETHOD.
 
   METHOD sample_data_that_is_none.
