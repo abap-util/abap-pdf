@@ -522,6 +522,8 @@ CLASS ltcl_source IMPLEMENTATION.
     DATA(lr_data) = zabaputil_cl_util_pdf_source=>sample_data(
         |CLASS zcl_label DEFINITION PUBLIC.\n  PUBLIC SECTION.\n| &&
         |    DATA sscc TYPE n LENGTH 18.\n    DATA plain TYPE n.\nENDCLASS.\n| ).
+    cl_abap_unit_assert=>assert_bound( act = lr_data
+                                       msg = `no sample data of the label` ).
     ASSIGN lr_data->* TO FIELD-SYMBOL(<data>).
     ASSIGN COMPONENT `SSCC` OF STRUCTURE <data> TO FIELD-SYMBOL(<sscc>).
     cl_abap_unit_assert=>assert_equals( exp = `000000000000000001` act = |{ <sscc> }| ).
