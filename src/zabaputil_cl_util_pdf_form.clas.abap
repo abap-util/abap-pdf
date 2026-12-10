@@ -1293,9 +1293,10 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
     DATA lr_rows  TYPE REF TO data.
     DATA lr_line  TYPE REF TO data.
 
-    FIELD-SYMBOLS <rows>   TYPE ANY TABLE.
-    FIELD-SYMBOLS <line>   TYPE any.
-    FIELD-SYMBOLS <repeat> TYPE ty_s_element.
+    FIELD-SYMBOLS <rows>      TYPE ANY TABLE.
+    FIELD-SYMBOLS <line>      TYPE any.
+    FIELD-SYMBOLS <repeat>    TYPE ty_s_element.
+    FIELD-SYMBOLS <candidate> TYPE ty_s_element.
 
     check_text( EXPORTING text    = val-header
                           data    = data
@@ -1350,13 +1351,15 @@ CLASS zabaputil_cl_util_pdf_form IMPLEMENTATION.
 
       " an element of a block: its placeholders name a row of the table
       " of its REPEAT element, also when the table has no rows
+      " found through a field symbol of its own: the one of a LOOP must not
+      " be unassigned inside it (extended program check, LOOP_ASSIGN)
       UNASSIGN <repeat>.
-      LOOP AT val-t_element ASSIGNING <repeat>
+      LOOP AT val-t_element ASSIGNING <candidate>
           WHERE type = cs_type-repeat.
-        IF to_upper( condense( <repeat>-name ) ) = to_upper( condense( <element>-block ) ).
+        IF to_upper( condense( <candidate>-name ) ) = to_upper( condense( <element>-block ) ).
+          ASSIGN <candidate> TO <repeat>.
           EXIT.
         ENDIF.
-        UNASSIGN <repeat>.
       ENDLOOP.
       IF <repeat> IS NOT ASSIGNED.
         INSERT VALUE #( name    = <element>-block
